@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Moon, ShoppingBag, Sun } from "lucide-react";
+import { Lock, Moon, ShoppingBag, Sun } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 const NAV_ITEMS = [
@@ -109,6 +109,24 @@ export function Header() {
               </>
             )}
           </button>
+          <Link
+            href="/admin"
+            className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors"
+            style={{
+              backgroundColor: pathname.startsWith("/admin")
+                ? "var(--br-primary)"
+                : "var(--br-surface-2)",
+              borderColor: pathname.startsWith("/admin")
+                ? "var(--br-primary)"
+                : "var(--br-border)",
+              color: pathname.startsWith("/admin") ? "#FFFFFF" : "var(--br-text)"
+            }}
+            aria-label="Crew Portal Login"
+            title="Photographer & Super Admin Portal"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Portal</span>
+          </Link>
         </div>
       </div>
     </header>
