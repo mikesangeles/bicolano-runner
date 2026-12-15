@@ -1,0 +1,357 @@
+"use client";
+
+import React, { useState } from "react";
+import { useApp } from "@/context/AppContext";
+import { uploadFileToBucket } from "@/lib/data";
+import { detectBibNumbersBrowser, generateWatermarkedBlob } from "@/lib/image-tools";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import type { Photographer, RacePhoto } from "@/types/database";
+
+interface StagedItem {
+  id: string;
+  file: File;
+  previewSrc: string;
+  bibsText: string;
+  ocrStatus: "pending" | "scanning" | "done";
+}
+
+export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
+  const {
+    events,
+    photographers,
+    settings,
+    setPhotos,
+    isLiveSupabase,
+    showToast
+  } = useApp();
+
+  const isSuperAdmin = currentCrew.role === "super_admin";
+  const publishedOrUpcoming = events.filter((e) => e.status !== "archived");
+
+  const [selectedEventId, setSelectedEventId] = useState<string>(
+    publishedOrUpcoming[0]?.id ?? ""
+  );
+  const [selectedPgId, setSelectedPgId] = useState<string>(currentCrew.id);
+  const [kmMarker, setKmMarker] = useState<string>("Finish Line");
+  const [shotTime, setShotTime] = useState<string>("06:30 AM");
+  const [runOcr, setRunOcr] = useState<boolean>(true);
+  const [staged, setStaged] = useState<StagedItem[]>([]);
+  const [publishing, setPublishing] = useState<boolean>(false);
+
+  const effectivePgId = isSuperAdmin ? selectedPgId : currentCrew.id;
+  const effectivePg =
+    photographers.find((p) => p.id === effectivePgId) ?? currentCrew;
+
+  async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
+
+    const initial: StagedItem[] = files.map((file, idx) => ({
+      id: `${Date.now()}-${idx}`,
+      file,
+      previewSrc: URL.createObjectURL(file),
+      bibsText: "",
+      ocrStatus: runOcr ? "scanning" : "done"
+    }));
+
+    setStaged((prev) => [...prev, ...initial]);
+    e.target.value = "";
+
+    if (runOcr) {
+      for (const item of initial) {
+        const detected = await detectBibNumbersBrowser(item.file);
+        setStaged((prev) =>
+          prev.map((row) =>
+            row.id === item.id
+              ? {
+                  ...row,
+                  bibsText: detected.join(", "),
+                  ocrStatus: "done"
+                }
+              : row
+          )
+        );
+      }
+    }
+  }
+
+  function updateStagedBibs(id: string, value: string) {
+    setStaged((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, bibsText: value } : row))
+    );
+  }
+
+  function removeStaged(id: string) {
+    setStaged((prev) => prev.filter((row) => row.id !== id));
+  }
+
+  async function handlePublishBatch() {
+    if (!staged.length || !selectedEventId || publishing) return;
+    setPublishing(true);
+
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const createdRows: RacePhoto[] = [];
+
+      for (const item of staged) {
+        const bibs = item.bibsText
+          .split(/[\s,]+/)
+          .map((s) => s.replace(/^#/, "").trim())
+          .filter(Boolean);
+
+        const watermarkedBlob = await generateWatermarkedBlob(
+          item.file,
+          effectivePg.name,
+          {
+            withWatermark: settings.watermark_enabled,
+            maxWidth: 1400,
+            quality: 0.86
+          }
+        );
+
+        let previewUrl = URL.createObjectURL(watermarkedBlob);
+        if (supabase && isLiveSupabase) {
+          const storagePath = `events/${selectedEventId}/${effectivePg.id}/${Date.now()}_${item.file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+          const uploadedUrl = await uploadFileToBucket(
+            "race-photos",
+            storagePath,
+            watermarkedBlob
+          );
+          if (uploadedUrl) previewUrl = uploadedUrl;
+        }
+
+        const payload = {
+          event_id: selectedEventId,
+          photographer_id: effectivePg.id,
+          bib_numbers: bibs,
+          km_marker: kmMarker.trim() || "Finish Line",
+          shot_time: shotTime.trim() || "06:30 AM",
+          preview_url: previewUrl,
+          original_path: null,
+          votes: 0,
+          free_downloads: 0
+        };
+
+        if (supabase && isLiveSupabase) {
+          const { data, error } = await supabase
+            .from("photos")
+            .insert(payload)
+            .select("*")
+            .single();
+          if (error) throw new Error(error.message);
+          if (data) createdRows.push(data as RacePhoto);
+        } else {
+          createdRows.push({
+            ...payload,
+            id: `local-photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            created_at: new Date().toISOString()
+          });
+        }
+      }
+
+      setPhotos((prev) => [...createdRows, ...prev]);
+      setStaged([]);
+      showToast(`Published ${createdRows.length} photo(s) by ${effectivePg.name}!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border p-5 space-y-5 br-surface-flat">
+      <div>
+        <h2 className="text-base font-bold">Bulk Race Upload + Auto-Watermark + Free Browser Bib OCR</h2>
+        <p className="text-sm br-muted mt-0.5">
+          Photos are watermarked in your browser and scanned with free client-side OCR before upload—zero cloud OCR fees.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div>
+          <label htmlFor="up-event" className="block text-xs font-semibold mb-1">
+            Race Event
+          </label>
+          <select
+            id="up-event"
+            value={selectedEventId}
+            onChange={(e) => setSelectedEventId(e.target.value)}
+            className="w-full rounded-xl border px-3 py-2 text-sm"
+            style={{
+              backgroundColor: "var(--br-bg)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          >
+            {publishedOrUpcoming.map((ev) => (
+              <option key={ev.id} value={ev.id}>
+                {ev.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="up-pg" className="block text-xs font-semibold mb-1">
+            Photographer Credit
+          </label>
+          <select
+            id="up-pg"
+            disabled={!isSuperAdmin}
+            value={effectivePgId}
+            onChange={(e) => setSelectedPgId(e.target.value)}
+            className="w-full rounded-xl border px-3 py-2 text-sm disabled:opacity-70"
+            style={{
+              backgroundColor: "var(--br-bg)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          >
+            {photographers
+              .filter((p) => p.is_active)
+              .map((pg) => (
+                <option key={pg.id} value={pg.id}>
+                  {pg.name} ({pg.handle})
+                </option>
+              ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="up-km" className="block text-xs font-semibold mb-1">
+            Location / KM Marker
+          </label>
+          <input
+            id="up-km"
+            type="text"
+            value={kmMarker}
+            onChange={(e) => setKmMarker(e.target.value)}
+            className="w-full rounded-xl border px-3 py-2 text-sm"
+            style={{
+              backgroundColor: "var(--br-bg)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="up-time" className="block text-xs font-semibold mb-1">
+            Shot Time
+          </label>
+          <input
+            id="up-time"
+            type="text"
+            value={shotTime}
+            onChange={(e) => setShotTime(e.target.value)}
+            className="w-full rounded-xl border px-3 py-2 text-sm"
+            style={{
+              backgroundColor: "var(--br-bg)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          />
+        </div>
+      </div>
+
+      <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          checked={runOcr}
+          onChange={(e) => setRunOcr(e.target.checked)}
+          className="accent-[#D1161B]"
+        />
+        <span>Run automatic AI Bib-Number OCR on selected photos (₱0 browser scan)</span>
+      </label>
+
+      <div
+        className="rounded-2xl border-2 border-dashed p-6 text-center space-y-3"
+        style={{
+          backgroundColor: "var(--br-bg)",
+          borderColor: "var(--br-border)"
+        }}
+      >
+        <div className="text-sm font-bold">Select Lightroom JPEG exports to process</div>
+        <p className="text-xs br-muted">
+          Corner watermark ({settings.watermark_enabled ? "Enabled" : "Disabled"}) and bib tags can be reviewed before publishing.
+        </p>
+        <label
+          className="inline-block px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer br-btn-primary"
+        >
+          Choose Race Photos
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={handleFilesSelected}
+          />
+        </label>
+      </div>
+
+      {staged.length > 0 && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold">Staged Batch ({staged.length} photos)</h3>
+            <button
+              type="button"
+              disabled={publishing}
+              onClick={handlePublishBatch}
+              className="px-4 py-2 rounded-xl text-sm font-bold br-btn-primary disabled:opacity-60"
+            >
+              {publishing ? "Uploading & Publishing..." : `Publish ${staged.length} Photos`}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {staged.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border p-3 space-y-2.5"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)"
+                }}
+              >
+                <div className="aspect-[3/4] rounded-lg overflow-hidden bg-black">
+                  <img
+                    src={item.previewSrc}
+                    alt={item.file.name}
+                    className="w-full h-full object-cover object-top"
+                  />
+                </div>
+                <div className="text-xs font-semibold truncate">{item.file.name}</div>
+                <div>
+                  <label className="block text-xs br-muted mb-1">
+                    Detected Bibs{" "}
+                    {item.ocrStatus === "scanning" ? "(Scanning OCR...)" : "(comma-separated)"}
+                  </label>
+                  <input
+                    type="text"
+                    value={item.bibsText}
+                    onChange={(e) => updateStagedBibs(item.id, e.target.value)}
+                    placeholder="e.g. 10196, 5605"
+                    className="w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                    style={{
+                      backgroundColor: "var(--br-card)",
+                      borderColor: "var(--br-border)",
+                      color: "var(--br-text)"
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeStaged(item.id)}
+                  className="text-xs br-muted hover:underline"
+                >
+                  Remove from batch
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

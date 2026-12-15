@@ -1,0 +1,157 @@
+import {
+  DEMO_CLUBS,
+  DEMO_EVENTS,
+  DEMO_MERCH,
+  DEMO_ORDERS,
+  DEMO_PHOTOGRAPHERS,
+  DEMO_PHOTOS,
+  DEMO_SETTINGS,
+  DEMO_UNLOCK_REQUESTS
+} from "@/lib/demo-data";
+import { createBrowserSupabaseClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import type {
+  AppSettings,
+  MerchOrder,
+  MerchProduct,
+  Photographer,
+  RaceEvent,
+  RacePhoto,
+  RunningClub,
+  UnlockRequest
+} from "@/types/database";
+
+export interface AppDataBundle {
+  settings: AppSettings;
+  photographers: Photographer[];
+  events: RaceEvent[];
+  photos: RacePhoto[];
+  merch: MerchProduct[];
+  clubs: RunningClub[];
+  isLive: boolean;
+}
+
+export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) {
+    return {
+      settings: DEMO_SETTINGS,
+      photographers: DEMO_PHOTOGRAPHERS,
+      events: DEMO_EVENTS,
+      photos: DEMO_PHOTOS,
+      merch: DEMO_MERCH,
+      clubs: DEMO_CLUBS,
+      isLive: false
+    };
+  }
+
+  try {
+    const [settingsRes, pgRes, evRes, phRes, merchRes, clubRes] = await Promise.all([
+      supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
+      supabase.from("photographers").select("*").order("created_at", { ascending: true }),
+      supabase.from("events").select("*").order("event_date", { ascending: false }),
+      supabase.from("photos").select("*").order("created_at", { ascending: false }).limit(240),
+      supabase.from("merch_products").select("*").order("sort_order", { ascending: true }),
+      supabase.from("running_clubs").select("*").order("name", { ascending: true })
+    ]);
+
+    return {
+      settings: (settingsRes.data as AppSettings | null) ?? DEMO_SETTINGS,
+      photographers: (pgRes.data as Photographer[] | null)?.length
+        ? (pgRes.data as Photographer[])
+        : DEMO_PHOTOGRAPHERS,
+      events: (evRes.data as RaceEvent[] | null)?.length
+        ? (evRes.data as RaceEvent[])
+        : DEMO_EVENTS,
+      photos: (phRes.data as RacePhoto[] | null) ?? [],
+      merch: (merchRes.data as MerchProduct[] | null)?.length
+        ? (merchRes.data as MerchProduct[])
+        : DEMO_MERCH,
+      clubs: (clubRes.data as RunningClub[] | null)?.length
+        ? (clubRes.data as RunningClub[])
+        : DEMO_CLUBS,
+      isLive: true
+    };
+  } catch {
+    return {
+      settings: DEMO_SETTINGS,
+      photographers: DEMO_PHOTOGRAPHERS,
+      events: DEMO_EVENTS,
+      photos: DEMO_PHOTOS,
+      merch: DEMO_MERCH,
+      clubs: DEMO_CLUBS,
+      isLive: false
+    };
+  }
+}
+
+export async function fetchAdminTransactions(): Promise<{
+  unlockRequests: UnlockRequest[];
+  orders: MerchOrder[];
+}> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) {
+    return {
+      unlockRequests: DEMO_UNLOCK_REQUESTS,
+      orders: DEMO_ORDERS
+    };
+  }
+
+  const [reqRes, ordRes] = await Promise.all([
+    supabase.from("unlock_requests").select("*").order("created_at", { ascending: false }).limit(100),
+    supabase.from("merch_orders").select("*").order("created_at", { ascending: false }).limit(100)
+  ]);
+
+  return {
+    unlockRequests: (reqRes.data as UnlockRequest[] | null) ?? [],
+    orders: (ordRes.data as MerchOrder[] | null) ?? []
+  };
+}
+
+export async function uploadFileToBucket(
+  bucket: "race-photos" | "merch-assets" | "receipts",
+  path: string,
+  file: Blob | File
+): Promise<string | null> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+
+  const { error } = await supabase.storage.from(bucket).upload(path, file, {
+    upsert: true,
+    contentType: file.type || "image/jpeg"
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (bucket === "receipts") {
+    return path;
+  }
+  const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function recordPhotoVote(photoId: string): Promise<number | null> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+  const { data } = await supabase.rpc("increment_photo_vote", { p_photo_id: photoId });
+  return typeof data === "number" ? data : null;
+}
+
+export async function recordPhotoDownload(photoId: string): Promise<number | null> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+  const { data } = await supabase.rpc("increment_photo_download", { p_photo_id: photoId });
+  return typeof data === "number" ? data : null;
+}
+
+export async function recordEventRsvp(eventId: string): Promise<number | null> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+  const { data } = await supabase.rpc("increment_event_rsvp", { p_event_id: eventId });
+  return typeof data === "number" ? data : null;
+}
+
+export function formatPeso(amount: number): string {
+  return `₱${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+export { isSupabaseConfigured };

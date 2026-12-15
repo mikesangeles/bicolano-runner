@@ -1,0 +1,207 @@
+"use client";
+
+import React from "react";
+import { useApp } from "@/context/AppContext";
+import { formatPeso } from "@/lib/data";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import type { MerchOrder, UnlockRequest } from "@/types/database";
+
+export function ReceiptsOrdersTab() {
+  const {
+    unlockRequests,
+    setUnlockRequests,
+    orders,
+    setOrders,
+    photographers,
+    isLiveSupabase,
+    showToast
+  } = useApp();
+
+  async function updateUnlockStatus(id: string, status: UnlockRequest["status"]) {
+    const supabase = createBrowserSupabaseClient();
+    if (supabase && isLiveSupabase) {
+      const { error } = await supabase
+        .from("unlock_requests")
+        .update({ status })
+        .eq("id", id);
+      if (error) {
+        showToast(error.message);
+        return;
+      }
+    }
+    setUnlockRequests((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, status } : r))
+    );
+    showToast(`Request marked as ${status}`);
+  }
+
+  async function updateOrderStatus(id: string, status: MerchOrder["status"]) {
+    const supabase = createBrowserSupabaseClient();
+    if (supabase && isLiveSupabase) {
+      const { error } = await supabase
+        .from("merch_orders")
+        .update({ status })
+        .eq("id", id);
+      if (error) {
+        showToast(error.message);
+        return;
+      }
+    }
+    setOrders((prev) =>
+      prev.map((o) => (o.id === id ? { ...o, status } : o))
+    );
+    showToast(`Order status updated to ${status.replace(/_/g, " ")}`);
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* GCash Tips & High-Res Unlocks */}
+      <section className="rounded-2xl border p-5 space-y-4 br-surface-flat">
+        <div>
+          <h2 className="text-base font-bold">GCash Tips &amp; High-Res Unlock Requests</h2>
+          <p className="text-sm br-muted mt-0.5">
+            Verify runner GCash reference numbers and approve High-Res or ₱199 Race Bundle requests.
+          </p>
+        </div>
+
+        {unlockRequests.length === 0 ? (
+          <p className="text-sm br-muted">No pending GCash unlock requests yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm br-tabular">
+              <thead>
+                <tr className="border-b br-muted" style={{ borderColor: "var(--br-border)" }}>
+                  <th className="py-2 pr-4 font-semibold">Runner</th>
+                  <th className="py-2 pr-4 font-semibold">Type &amp; Bib</th>
+                  <th className="py-2 pr-4 font-semibold">Photographer</th>
+                  <th className="py-2 pr-4 font-semibold">GCash Ref</th>
+                  <th className="py-2 pr-4 font-semibold">Amount</th>
+                  <th className="py-2 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y" style={{ borderColor: "var(--br-border)" }}>
+                {unlockRequests.map((req) => {
+                  const pgName =
+                    photographers.find((p) => p.id === req.photographer_id)?.name ?? "Team";
+                  return (
+                    <tr key={req.id}>
+                      <td className="py-3 pr-4">
+                        <div className="font-semibold">{req.runner_name}</div>
+                        {req.runner_contact && (
+                          <div className="text-xs br-muted">{req.runner_contact}</div>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <div>{req.request_type.replace(/_/g, " ")}</div>
+                        <div className="text-xs br-muted">Bib #{req.bib_number}</div>
+                      </td>
+                      <td className="py-3 pr-4">{pgName}</td>
+                      <td className="py-3 pr-4 font-semibold">{req.gcash_ref}</td>
+                      <td className="py-3 pr-4 font-bold" style={{ color: "var(--br-green-text)" }}>
+                        {formatPeso(req.amount_php)}
+                      </td>
+                      <td className="py-3">
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={req.status}
+                            onChange={(e) =>
+                              updateUnlockStatus(
+                                req.id,
+                                e.target.value as UnlockRequest["status"]
+                              )
+                            }
+                            className="rounded-lg border px-2 py-1 text-xs font-semibold"
+                            style={{
+                              backgroundColor: "var(--br-bg)",
+                              borderColor: "var(--br-border)",
+                              color: "var(--br-text)"
+                            }}
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                          </select>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Merch Orders Management */}
+      <section className="rounded-2xl border p-5 space-y-4 br-surface-flat">
+        <div>
+          <h2 className="text-base font-bold">Merch Shop Orders</h2>
+          <p className="text-sm br-muted mt-0.5">
+            Track race-booth pickups and nationwide deliveries.
+          </p>
+        </div>
+
+        {orders.length === 0 ? (
+          <p className="text-sm br-muted">No merch orders yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm br-tabular">
+              <thead>
+                <tr className="border-b br-muted" style={{ borderColor: "var(--br-border)" }}>
+                  <th className="py-2 pr-4 font-semibold">Order</th>
+                  <th className="py-2 pr-4 font-semibold">Runner</th>
+                  <th className="py-2 pr-4 font-semibold">Items</th>
+                  <th className="py-2 pr-4 font-semibold">Fulfillment</th>
+                  <th className="py-2 pr-4 font-semibold">Total</th>
+                  <th className="py-2 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y" style={{ borderColor: "var(--br-border)" }}>
+                {orders.map((ord) => (
+                  <tr key={ord.id}>
+                    <td className="py-3 pr-4 font-bold">#{ord.order_ref}</td>
+                    <td className="py-3 pr-4">
+                      <div>{ord.runner_name}</div>
+                      <div className="text-xs br-muted">{ord.runner_contact}</div>
+                    </td>
+                    <td className="py-3 pr-4 br-muted">
+                      {ord.items.map((i) => `${i.qty}× ${i.name} (${i.size})`).join(", ")}
+                    </td>
+                    <td className="py-3 pr-4 text-xs br-muted">
+                      {ord.fulfillment === "pickup" ? "Booth Pickup" : "Delivery"} ·{" "}
+                      {ord.payment_method}
+                      {ord.gcash_ref ? ` · Ref: ${ord.gcash_ref}` : ""}
+                    </td>
+                    <td className="py-3 pr-4 font-bold" style={{ color: "var(--br-gold-text)" }}>
+                      {formatPeso(ord.total_php)}
+                    </td>
+                    <td className="py-3">
+                      <select
+                        value={ord.status}
+                        onChange={(e) =>
+                          updateOrderStatus(ord.id, e.target.value as MerchOrder["status"])
+                        }
+                        className="rounded-lg border px-2 py-1 text-xs font-semibold"
+                        style={{
+                          backgroundColor: "var(--br-bg)",
+                          borderColor: "var(--br-border)",
+                          color: "var(--br-text)"
+                        }}
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="paid">Paid</option>
+                        <option value="ready_for_pickup">Ready for Pickup</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
