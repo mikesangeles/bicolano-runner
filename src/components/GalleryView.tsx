@@ -1,0 +1,422 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useApp } from "@/context/AppContext";
+import { formatPeso } from "@/lib/data";
+import { PhotoModal } from "@/components/PhotoModal";
+import type { RacePhoto } from "@/types/database";
+
+export function GalleryView() {
+  const {
+    settings,
+    photographers,
+    events,
+    photos,
+    unlockedPhotoIds,
+    showToast
+  } = useApp();
+
+  const [search, setSearch] = useState<string>("");
+  const [selectedEventId, setSelectedEventId] = useState<string>("all");
+  const [selectedPhotographerId, setSelectedPhotographerId] = useState<string>("all");
+  const [activePhoto, setActivePhoto] = useState<RacePhoto | null>(null);
+
+  const publishedEvents = useMemo(
+    () => events.filter((e) => e.status === "published"),
+    [events]
+  );
+
+  const activeCrew = useMemo(
+    () => photographers.filter((p) => p.is_active),
+    [photographers]
+  );
+
+  const eventById = useMemo(() => {
+    const map = new Map<string, (typeof events)[number]>();
+    events.forEach((e) => map.set(e.id, e));
+    return map;
+  }, [events]);
+
+  const photographerById = useMemo(() => {
+    const map = new Map<string, (typeof photographers)[number]>();
+    photographers.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [photographers]);
+
+  const quickBibs = useMemo(() => {
+    const seen = new Set<string>();
+    for (const p of photos) {
+      for (const b of p.bib_numbers) {
+        seen.add(b);
+        if (seen.size >= 4) break;
+      }
+      if (seen.size >= 4) break;
+    }
+    return Array.from(seen);
+  }, [photos]);
+
+  const filteredPhotos = useMemo(() => {
+    const q = search.trim().replace(/^#/, "").toLowerCase();
+    return photos.filter((p) => {
+      if (selectedEventId !== "all" && p.event_id !== selectedEventId) return false;
+      if (selectedPhotographerId !== "all" && p.photographer_id !== selectedPhotographerId)
+        return false;
+      if (!q) return true;
+      const ev = eventById.get(p.event_id);
+      const pg = photographerById.get(p.photographer_id);
+      return (
+        p.bib_numbers.some((b) => b.toLowerCase().includes(q)) ||
+        (ev?.name.toLowerCase().includes(q) ?? false) ||
+        (pg?.name.toLowerCase().includes(q) ?? false) ||
+        p.km_marker.toLowerCase().includes(q)
+      );
+    });
+  }, [photos, search, selectedEventId, selectedPhotographerId, eventById, photographerById]);
+
+  const runnerOfWeek = useMemo(() => {
+    if (!photos.length) return null;
+    return [...photos].sort((a, b) => b.votes - a.votes)[0];
+  }, [photos]);
+
+  const exactBibMatches = useMemo(() => {
+    const q = search.trim().replace(/^#/, "").toLowerCase();
+    if (!q) return [];
+    return photos.filter((p) => p.bib_numbers.some((b) => b.toLowerCase() === q));
+  }, [photos, search]);
+
+  const selectedEventObj =
+    selectedEventId !== "all" ? eventById.get(selectedEventId) : undefined;
+
+  return (
+    <div className="space-y-6">
+      {/* Official Hero Banner & Instant Bib Search Console */}
+      <section className="rounded-2xl border overflow-hidden br-surface">
+        <div className="relative overflow-hidden" style={{ backgroundColor: "#070709" }}>
+          <img
+            src="/images/banner.jpg"
+            alt="Team Bicolano Runner official banner"
+            className="w-full h-36 sm:h-48 object-cover object-center opacity-90"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(9,9,11,0.12) 0%, rgba(9,9,11,0.58) 60%, rgba(9,9,11,0.96) 100%)"
+            }}
+          />
+          <div className="absolute inset-x-0 bottom-0 p-4 sm:p-6">
+            <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight text-white">
+              Find your finish-line photos in seconds
+            </h1>
+            <p className="text-sm text-zinc-200 mt-1">
+              Free watermarked downloads for every runner, or support our crew directly via GCash.
+            </p>
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-4 border-t" style={{ borderColor: "var(--br-border)" }}>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-8">
+              <label htmlFor="bib-search-input" className="block text-sm font-semibold mb-1.5">
+                AI Bib Number or Photographer Search
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="bib-search-input"
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Type bib # (10196, 5605, 21169), event, or photographer..."
+                  className="w-full rounded-xl border px-3.5 py-2.5 pr-16 text-sm focus:outline-none focus:ring-2"
+                  style={{
+                    backgroundColor: "var(--br-bg)",
+                    borderColor: "var(--br-border)",
+                    color: "var(--br-text)"
+                  }}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2.5 px-2.5 py-1 rounded-lg text-xs font-semibold"
+                    style={{
+                      backgroundColor: "var(--br-surface-2)",
+                      color: "var(--br-muted)"
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="md:col-span-4">
+              <label htmlFor="pg-filter" className="block text-sm font-semibold mb-1.5">
+                Photographer
+              </label>
+              <select
+                id="pg-filter"
+                value={selectedPhotographerId}
+                onChange={(e) => setSelectedPhotographerId(e.target.value)}
+                className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                <option value="all">All Photographers</option>
+                {activeCrew.map((pg) => (
+                  <option key={pg.id} value={pg.id}>
+                    {pg.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium br-muted">Quick-tap bib:</span>
+              {quickBibs.map((bib) => (
+                <button
+                  key={bib}
+                  type="button"
+                  onClick={() => {
+                    setSearch(bib);
+                    setSelectedEventId("all");
+                    setSelectedPhotographerId("all");
+                  }}
+                  className="px-3 py-1 rounded-lg border text-sm font-bold br-tabular transition-colors"
+                  style={{
+                    backgroundColor: "var(--br-surface-2)",
+                    borderColor: "var(--br-border)",
+                    color: "var(--br-text)"
+                  }}
+                >
+                  #{bib}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full">
+              <button
+                type="button"
+                onClick={() => setSelectedEventId("all")}
+                className="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
+                style={{
+                  backgroundColor:
+                    selectedEventId === "all" ? "var(--br-primary)" : "var(--br-surface-2)",
+                  color: selectedEventId === "all" ? "#FFFFFF" : "var(--br-text)"
+                }}
+              >
+                All Events
+              </button>
+              {publishedEvents.map((ev) => {
+                const active = selectedEventId === ev.id;
+                return (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => setSelectedEventId(ev.id)}
+                    className="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
+                    style={{
+                      backgroundColor: active ? "var(--br-primary)" : "var(--br-surface-2)",
+                      color: active ? "#FFFFFF" : "var(--br-text)"
+                    }}
+                  >
+                    {ev.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {selectedEventObj?.co_sponsor_logo_url && (
+            <div
+              className="flex items-center gap-3 pt-3 border-t text-xs br-muted"
+              style={{ borderColor: "var(--br-border)" }}
+            >
+              <span>Event Co-Organizer / Partner:</span>
+              <img
+                src={selectedEventObj.co_sponsor_logo_url}
+                alt={`${selectedEventObj.name} partner logo`}
+                className="h-8 object-contain rounded"
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Dynamic Bib Race Bundle Callout */}
+      {exactBibMatches.length >= 2 && (
+        <div
+          className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          style={{
+            backgroundColor: "var(--br-card)",
+            borderColor: "var(--br-gold)"
+          }}
+        >
+          <div>
+            <div className="text-sm sm:text-base font-bold">
+              Found {exactBibMatches.length} shots for Bib #{search.replace(/^#/, "")}
+            </div>
+            <p className="text-sm br-muted">
+              Open any matching photo to unlock all {exactBibMatches.length} High-Res originals for{" "}
+              {formatPeso(settings.bundle_price)}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActivePhoto(exactBibMatches[0])}
+            className="px-4 py-2.5 rounded-xl text-sm font-bold shrink-0 br-btn-gold br-tabular"
+          >
+            Unlock Bundle ({formatPeso(settings.bundle_price)})
+          </button>
+        </div>
+      )}
+
+      {/* Sponsor + Runner of the Week Strip */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {settings.sponsor_active && (
+          <div className="rounded-2xl border p-4 flex items-center justify-between gap-4 br-surface-flat">
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-semibold br-muted">Featured Bicol Race Partner</div>
+              <div className="text-sm sm:text-base font-bold">{settings.sponsor_title}</div>
+              <p className="text-sm br-muted">{settings.sponsor_body}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== "undefined" && navigator.clipboard) {
+                  void navigator.clipboard.writeText(settings.sponsor_code);
+                }
+                showToast(`Promo code ${settings.sponsor_code} copied!`);
+              }}
+              className="px-3.5 py-2 rounded-xl border text-sm font-semibold shrink-0 transition-colors"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              Claim Perk
+            </button>
+          </div>
+        )}
+
+        {runnerOfWeek && (
+          <div className="rounded-2xl border p-4 flex items-center justify-between gap-4 br-surface-flat">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <img
+                src={runnerOfWeek.preview_url}
+                alt={`Runner of the Week Bib ${runnerOfWeek.bib_numbers[0] ?? ""}`}
+                className="w-14 h-16 rounded-xl object-cover object-top shrink-0 border"
+                style={{ borderColor: "var(--br-border)" }}
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold" style={{ color: "var(--br-gold-text)" }}>
+                  Runner of the Week · <span className="br-tabular">{runnerOfWeek.votes}</span> votes
+                </div>
+                <div className="text-sm sm:text-base font-bold truncate">
+                  Bib #{runnerOfWeek.bib_numbers[0] ?? "0000"} at{" "}
+                  {eventById.get(runnerOfWeek.event_id)?.name ?? "Race Event"}
+                </div>
+                <div className="text-sm br-muted truncate">
+                  Shot by {photographerById.get(runnerOfWeek.photographer_id)?.name ?? "Crew"}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActivePhoto(runnerOfWeek)}
+              className="px-3.5 py-2 rounded-xl text-sm font-bold shrink-0 br-btn-primary"
+            >
+              View &amp; Vote
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Gallery Grid */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-base sm:text-lg font-bold">Race Gallery</h2>
+        <span className="text-sm br-muted br-tabular">
+          {filteredPhotos.length} {filteredPhotos.length === 1 ? "photo" : "photos"}
+        </span>
+      </div>
+
+      {filteredPhotos.length === 0 ? (
+        <div className="rounded-2xl border p-8 text-center space-y-2 br-surface-flat">
+          <div className="text-sm font-bold">No photos matched that search</div>
+          <p className="text-sm br-muted">
+            Try searching bib #10196, #5605, or #21169, or clear your filters.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredPhotos.map((p) => {
+            const ev = eventById.get(p.event_id);
+            const pgName = photographerById.get(p.photographer_id)?.name ?? "Crew";
+            const unlocked = unlockedPhotoIds.includes(p.id);
+            const bibLabel = p.bib_numbers.map((b) => `#${b}`).join(", ") || "Untagged";
+
+            return (
+              <article
+                key={p.id}
+                onClick={() => setActivePhoto(p)}
+                className="cursor-pointer rounded-2xl border overflow-hidden br-surface-flat br-card-hover"
+              >
+                <div className="relative aspect-[3/4] overflow-hidden bg-black">
+                  <img
+                    src={p.preview_url}
+                    alt={`${ev?.name ?? "Race"} Bib ${bibLabel}`}
+                    className="w-full h-full object-cover object-top"
+                  />
+                  {!unlocked && settings.watermark_enabled && (
+                    <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 rounded-lg px-2 py-1 bg-black/75 backdrop-blur-sm border border-white/15">
+                      <img
+                        src="/images/mascot.jpg"
+                        alt="Bicolano Runner mascot"
+                        className="w-5 h-5 rounded object-cover"
+                      />
+                      <div className="text-xs leading-tight text-white">
+                        <span className="font-bold">Bicolano Runner</span> · Shot by {pgName}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div className="p-3.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-extrabold br-tabular">Bib {bibLabel}</span>
+                    <span
+                      className="text-xs font-semibold"
+                      style={{ color: unlocked ? "var(--br-green-text)" : "var(--br-muted)" }}
+                    >
+                      {unlocked ? "High-Res Unlocked" : "Free Preview"}
+                    </span>
+                  </div>
+                  <div className="text-sm font-semibold truncate">{ev?.name ?? "Race Event"}</div>
+                  <div className="text-xs br-muted truncate">
+                    {p.km_marker} · {p.shot_time} · Shot by {pgName}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <PhotoModal
+        photo={activePhoto}
+        event={activePhoto ? eventById.get(activePhoto.event_id) : undefined}
+        photographerName={
+          activePhoto
+            ? photographerById.get(activePhoto.photographer_id)?.name ?? "Crew"
+            : "Crew"
+        }
+        onClose={() => setActivePhoto(null)}
+      />
+    </div>
+  );
+}

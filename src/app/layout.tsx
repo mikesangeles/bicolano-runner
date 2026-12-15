@@ -1,0 +1,51 @@
+import type { Metadata, Viewport } from "next";
+import React from "react";
+import "./globals.css";
+import { AppProvider } from "@/context/AppContext";
+import { Header } from "@/components/Header";
+import { MobileNav } from "@/components/MobileNav";
+import { Footer } from "@/components/Footer";
+import { Toast } from "@/components/Toast";
+import { CartDrawer } from "@/components/CartDrawer";
+
+export const viewport: Viewport = {
+  themeColor: "#09090B",
+  width: "device-width",
+  initialScale: 1
+};
+
+export const metadata: Metadata = {
+  title: "Team Bicolano Runner | Free Race Photos, Merch & Community",
+  description:
+    "Search your race photos instantly by bib number, download free watermarked shots, support Bicolano Runner photographers via GCash, and shop official Bicolano Runner merch.",
+  manifest: "/manifest.json",
+  icons: {
+    icon: "/icons/icon-192.png",
+    apple: "/icons/icon-192.png"
+  }
+};
+
+export default function RootLayout({
+  children
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  const builderCredit = process.env.NEXT_PUBLIC_BUILDER_CREDIT || "Mike S.";
+
+  return (
+    <html lang="en">
+      <body className="theme-dark antialiased min-h-screen flex flex-col">
+        <AppProvider>
+          <Header />
+          <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-5 pb-24 sm:pb-12">
+            {children}
+          </main>
+          <Footer builderCredit={builderCredit} />
+          <MobileNav />
+          <CartDrawer />
+          <Toast />
+        </AppProvider>
+      </body>
+    </html>
+  );
+}
