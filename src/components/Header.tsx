@@ -23,7 +23,7 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-30 border-b br-surface-flat backdrop-blur-md">
-      <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div className="max-w-6xl mx-auto px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
         <Link href="/" className="flex items-center gap-3 min-w-0">
           <img
             src="/images/logo.jpg"
@@ -32,11 +32,11 @@ export function Header() {
             style={{ borderColor: "var(--br-border)", backgroundColor: "#000000" }}
           />
           <div className="min-w-0">
-            <div className="text-sm sm:text-base font-extrabold tracking-tight leading-tight truncate">
+            <div className="text-sm sm:text-base font-extrabold tracking-tight leading-tight sm:truncate">
               {settings.brand_name}
             </div>
             <div
-              className="text-xs font-semibold tracking-wide truncate"
+              className="text-xs font-semibold tracking-wide sm:truncate"
               style={{ color: "var(--br-orange)" }}
             >
               {settings.slogan}
@@ -68,12 +68,12 @@ export function Header() {
           })}
         </nav>
 
-        {/* Right Controls: Cart + Theme Toggle */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right Controls: Cart + Theme Toggle + Mobile Portal */}
+        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold br-tabular transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border text-xs sm:text-sm font-semibold br-tabular transition-colors"
             style={{
               backgroundColor: "var(--br-surface-2)",
               borderColor: cartCount > 0 ? "var(--br-primary)" : "var(--br-border)",
@@ -85,48 +85,50 @@ export function Header() {
             <span>Cart ({cartCount})</span>
           </button>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors"
-            style={{
-              backgroundColor: "var(--br-surface-2)",
-              borderColor: "var(--br-border)",
-              color: "var(--br-text)"
-            }}
-            aria-label="Toggle color theme"
-            title="Switch between Dark Athletic and Daylight mode"
-          >
-            {theme === "dark" ? (
-              <>
-                <Sun className="w-4 h-4" />
-                <span className="hidden sm:inline">Light</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-4 h-4" />
-                <span className="hidden sm:inline">Dark</span>
-              </>
-            )}
-          </button>
-          <Link
-            href="/admin"
-            className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors"
-            style={{
-              backgroundColor: pathname.startsWith("/admin")
-                ? "var(--br-primary)"
-                : "var(--br-surface-2)",
-              borderColor: pathname.startsWith("/admin")
-                ? "var(--br-primary)"
-                : "var(--br-border)",
-              color: pathname.startsWith("/admin") ? "#FFFFFF" : "var(--br-text)"
-            }}
-            aria-label="Crew Portal Login"
-            title="Photographer & Super Admin Portal"
-          >
-            <Lock className="w-3.5 h-3.5" />
-            <span>Portal</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+              aria-label="Toggle color theme"
+              title="Switch between Dark Athletic and Daylight mode"
+            >
+              {theme === "dark" ? (
+                <>
+                  <Sun className="w-4 h-4" />
+                  <span>Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-4 h-4" />
+                  <span>Dark</span>
+                </>
+              )}
+            </button>
+            <Link
+              href="/admin"
+              className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl border text-xs font-semibold transition-colors"
+              style={{
+                backgroundColor: pathname.startsWith("/admin")
+                  ? "var(--br-primary)"
+                  : "var(--br-surface-2)",
+                borderColor: pathname.startsWith("/admin")
+                  ? "var(--br-primary)"
+                  : "var(--br-border)",
+                color: pathname.startsWith("/admin") ? "#FFFFFF" : "var(--br-text)"
+              }}
+              aria-label="Crew Portal Login"
+              title="Photographer & Super Admin Portal"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Portal</span>
+            </Link>
+          </div>
         </div>
       </div>
     </header>
