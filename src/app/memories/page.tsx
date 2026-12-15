@@ -52,18 +52,31 @@ export default function MemoriesPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowPwaGuide((v) => !v)}
-          className="px-4 py-2 rounded-xl border text-sm font-semibold"
-          style={{
-            backgroundColor: "var(--br-surface-2)",
-            borderColor: "var(--br-border)",
-            color: "var(--br-text)"
-          }}
-        >
-          Install App (PWA)
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPwaGuide((v) => !v)}
+            className="px-4 py-2 rounded-xl border text-sm font-semibold"
+            style={{
+              backgroundColor: "var(--br-surface-2)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          >
+            Install App (PWA)
+          </button>
+          <Link
+            href="/admin"
+            className="px-4 py-2 rounded-xl border text-sm font-semibold"
+            style={{
+              backgroundColor: "var(--br-surface-2)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          >
+            Crew Portal
+          </Link>
+        </div>
       </div>
 
       {showPwaGuide && (
