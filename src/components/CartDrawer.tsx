@@ -99,23 +99,18 @@ export function CartDrawer() {
         status: "pending"
       };
 
-      let savedOrder: MerchOrder = {
+      const savedOrder: MerchOrder = {
         ...payload,
         id: `local-${Date.now()}`,
         created_at: new Date().toISOString()
       };
 
       if (supabase) {
-        const { data, error } = await supabase
+        const { error } = await supabase
           .from("merch_orders")
-          .insert(payload)
-          .select("*")
-          .single();
+          .insert(payload);
         if (error) {
           throw new Error(error.message);
-        }
-        if (data) {
-          savedOrder = data as MerchOrder;
         }
       }
 

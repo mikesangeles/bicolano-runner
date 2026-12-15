@@ -144,20 +144,17 @@ export function PhotoModal({
         status: isLiveSupabase ? "pending" : "approved"
       };
 
-      let created: UnlockRequest = {
+      const created: UnlockRequest = {
         ...payload,
         id: `local-req-${Date.now()}`,
         created_at: new Date().toISOString()
       };
 
       if (supabase) {
-        const { data, error } = await supabase
+        const { error } = await supabase
           .from("unlock_requests")
-          .insert(payload)
-          .select("*")
-          .single();
+          .insert(payload);
         if (error) throw new Error(error.message);
-        if (data) created = data as UnlockRequest;
       }
 
       setUnlockRequests((prev) => [created, ...prev]);
