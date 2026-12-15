@@ -29,6 +29,7 @@ Follow this 10-minute checklist to deploy the live public app with **₱0 out of
    - `NEXT_PUBLIC_SITE_URL` (set to your Vercel URL, e.g., `https://bicolano-runner.vercel.app`)
    - `NEXT_PUBLIC_STORAGE_BUCKET` = `race-photos`
    - `NEXT_PUBLIC_BUILDER_CREDIT` = `Mike S.` *(your portfolio footer credit)*
+   - `SUPABASE_SERVICE_ROLE_KEY` *(optional, server-only — copy the **Secret key** / `service_role` key from Supabase **Project Settings → API Keys**; lets Mike create crew logins and reset passwords directly inside `/admin → Team & Photographers` without opening Supabase)*
 4. Click **Deploy**. Your PWA will be live with free SSL in ~60 seconds!
 
 ---
