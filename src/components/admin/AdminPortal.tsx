@@ -34,6 +34,13 @@ export function AdminPortal() {
   const [password, setPassword] = useState<string>("");
   const [authSubmitting, setAuthSubmitting] = useState<boolean>(false);
 
+  // In-app Change Password state
+  const [showPasswordBox, setShowPasswordBox] = useState<boolean>(false);
+  const [newPassword, setNewPassword] = useState<string>("");
+  const [confirmPassword, setConfirmPassword] = useState<string>("");
+  const [showPassText, setShowPassText] = useState<boolean>(false);
+  const [updatingPassword, setUpdatingPassword] = useState<boolean>(false);
+
   useEffect(() => {
     async function resolveAuth() {
       const supabase = createBrowserSupabaseClient();
@@ -48,12 +55,19 @@ export function AdminPortal() {
 
       if (user) {
         const { data: linked } = await supabase.rpc("link_my_photographer_profile");
-        if (linked) {
-          const crew = linked as Photographer;
+        const crew = linked as Photographer | null;
+        if (crew && crew.id && !crew.is_active) {
+          await supabase.auth.signOut();
+          setLiveCrew(null);
+          showToast("Your crew account is currently paused. Ask Mike to reactivate you.");
+        } else if (crew && crew.id) {
           setLiveCrew(crew);
           const tx = await fetchAdminTransactions();
           setUnlockRequests(tx.unlockRequests);
           setOrders(tx.orders);
+        } else {
+          await supabase.auth.signOut();
+          setLiveCrew(null);
         }
       }
       setAuthLoading(false);
@@ -64,7 +78,7 @@ export function AdminPortal() {
     } else {
       setAuthLoading(false);
     }
-  }, [isLiveSupabase, setOrders, setUnlockRequests]);
+  }, [isLiveSupabase, setOrders, setUnlockRequests, showToast]);
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
@@ -80,18 +94,23 @@ export function AdminPortal() {
       if (error) throw new Error(error.message);
 
       const { data: linked } = await supabase.rpc("link_my_photographer_profile");
-      if (!linked) {
+      const crew = linked as Photographer | null;
+      if (!crew || !crew.id) {
         await supabase.auth.signOut();
         throw new Error(
           "Your email is not on the active Bicolano Runner crew list yet. Ask Mike to add you in Team & Photographers."
         );
       }
+      if (!crew.is_active) {
+        await supabase.auth.signOut();
+        throw new Error("Your crew account is currently paused. Ask Mike to reactivate you.");
+      }
 
-      setLiveCrew(linked as Photographer);
+      setLiveCrew(crew);
       const tx = await fetchAdminTransactions();
       setUnlockRequests(tx.unlockRequests);
       setOrders(tx.orders);
-      showToast(`Signed in as ${(linked as Photographer).name}`);
+      showToast(`Signed in as ${crew.name}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Sign-in failed");
     } finally {
@@ -103,7 +122,41 @@ export function AdminPortal() {
     const supabase = createBrowserSupabaseClient();
     if (supabase) await supabase.auth.signOut();
     setLiveCrew(null);
+    setShowPasswordBox(false);
+    setNewPassword("");
+    setConfirmPassword("");
     showToast("Signed out of Photographer Portal");
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    const supabase = createBrowserSupabaseClient();
+    if (!supabase || updatingPassword) return;
+
+    if (newPassword.length < 8) {
+      showToast("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast("Passwords do not match. Please check and try again.");
+      return;
+    }
+
+    setUpdatingPassword(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw new Error(error.message);
+
+      setNewPassword("");
+      setConfirmPassword("");
+      setShowPassText(false);
+      setShowPasswordBox(false);
+      showToast("Password updated! Use your new password on your next sign-in.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to update password");
+    } finally {
+      setUpdatingPassword(false);
+    }
   }
 
   // Determine current crew profile (live auth or demo switcher)
@@ -112,8 +165,12 @@ export function AdminPortal() {
   const demoPhotographer =
     photographers.find((p) => p.role === "photographer") ?? photographers[0];
 
+  const syncedLiveCrew = liveCrew
+    ? photographers.find((p) => p.id === liveCrew.id) ?? liveCrew
+    : null;
+
   const currentCrew: Photographer | null = isLiveSupabase
-    ? liveCrew
+    ? syncedLiveCrew
     : demoRole === "super_admin"
     ? demoSuperAdmin
     : demoPhotographer;
@@ -132,7 +189,7 @@ export function AdminPortal() {
         <div>
           <h1 className="text-lg font-extrabold">Team Bicolano Runner Portal</h1>
           <p className="text-sm br-muted mt-1">
-            Sign in with your crew email and password created in Supabase Auth.
+            Sign in with your crew email and password.
           </p>
         </div>
 
@@ -263,20 +320,130 @@ export function AdminPortal() {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="px-3.5 py-2 rounded-xl border text-xs font-semibold"
-            style={{
-              backgroundColor: "var(--br-surface-2)",
-              borderColor: "var(--br-border)",
-              color: "var(--br-text)"
-            }}
-          >
-            Sign Out
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPasswordBox((prev) => !prev)}
+              className="px-3.5 py-2 rounded-xl border text-xs font-semibold"
+              style={{
+                backgroundColor: showPasswordBox ? "var(--br-primary)" : "var(--br-surface-2)",
+                borderColor: showPasswordBox ? "var(--br-primary)" : "var(--br-border)",
+                color: showPasswordBox ? "#FFFFFF" : "var(--br-text)"
+              }}
+            >
+              {showPasswordBox ? "Close Password Box" : "Change Password"}
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="px-3.5 py-2 rounded-xl border text-xs font-semibold"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              Sign Out
+            </button>
+          </div>
         )}
       </div>
+
+      {/* In-App Change Password Card */}
+      {isLiveSupabase && showPasswordBox && (
+        <form
+          onSubmit={handleChangePassword}
+          className="rounded-2xl border p-4 sm:p-5 space-y-4 br-surface-flat"
+        >
+          <div>
+            <h2 className="text-base font-bold">Change My Login Password</h2>
+            <p className="text-sm br-muted mt-0.5">
+              Update your password anytime. Minimum 8 characters.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="new-crew-pass" className="block text-xs font-semibold mb-1">
+                New Password
+              </label>
+              <input
+                id="new-crew-pass"
+                type={showPassText ? "text" : "password"}
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                className="w-full rounded-xl border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              />
+            </div>
+            <div>
+              <label htmlFor="confirm-crew-pass" className="block text-xs font-semibold mb-1">
+                Confirm New Password
+              </label>
+              <input
+                id="confirm-crew-pass"
+                type={showPassText ? "text" : "password"}
+                required
+                minLength={8}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                className="w-full rounded-xl border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs br-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showPassText}
+                onChange={(e) => setShowPassText(e.target.checked)}
+                className="accent-[#D1161B]"
+              />
+              <span>Show passwords</span>
+            </label>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordBox(false);
+                  setNewPassword("");
+                  setConfirmPassword("");
+                }}
+                className="px-4 py-2 rounded-xl border text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--br-surface-2)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={updatingPassword}
+                className="px-4 py-2 rounded-xl text-xs font-bold br-btn-primary disabled:opacity-60"
+              >
+                {updatingPassword ? "Updating..." : "Save New Password"}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* Sub-Navigation */}
       <nav
