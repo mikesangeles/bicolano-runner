@@ -79,6 +79,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
   const [editBeat, setEditBeat] = useState<string>("");
   const [editGcash, setEditGcash] = useState<string>("");
   const [editQrFile, setEditQrFile] = useState<File | null>(null);
+  const [removeEditQr, setRemoveEditQr] = useState<boolean>(false);
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
 
   // Inline Create Login / Reset Password state (Super Admin)
@@ -91,6 +92,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
   const [myBeat, setMyBeat] = useState<string>(currentCrew.primary_beat);
   const [myGcash, setMyGcash] = useState<string>(currentCrew.gcash_number ?? "");
   const [myQrFile, setMyQrFile] = useState<File | null>(null);
+  const [removeMyQr, setRemoveMyQr] = useState<boolean>(false);
   const [savingSelf, setSavingSelf] = useState<boolean>(false);
 
   useEffect(() => {
@@ -286,6 +288,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
     if (editingId === pg.id) {
       setEditingId(null);
       setEditQrFile(null);
+      setRemoveEditQr(false);
       return;
     }
     setResettingId(null);
@@ -296,6 +299,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
     setEditBeat(pg.primary_beat);
     setEditGcash(pg.gcash_number ?? "");
     setEditQrFile(null);
+    setRemoveEditQr(false);
   }
 
   async function handleSaveRowEdit(pg: Photographer) {
@@ -306,16 +310,17 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
       const nextEmail = editEmail.trim().toLowerCase();
       const emailChanged = nextEmail !== pg.email.trim().toLowerCase();
 
-      let nextQrUrl = pg.gcash_qr_url;
+      let nextQrUrl: string | null = removeEditQr ? null : pg.gcash_qr_url;
       const supabase = createBrowserSupabaseClient();
       if (editQrFile) {
         if (supabase && isLiveSupabase) {
           const ext = editQrFile.name.split(".").pop() || "jpg";
-          nextQrUrl = await uploadFileToBucket(
+          const uploadedUrl = await uploadFileToBucket(
             "race-photos",
             `qr/${pg.id}.${ext}`,
             editQrFile
           );
+          nextQrUrl = uploadedUrl ? `${uploadedUrl}?v=${Date.now()}` : null;
         } else {
           nextQrUrl = URL.createObjectURL(editQrFile);
         }
@@ -359,6 +364,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
 
       setEditingId(null);
       setEditQrFile(null);
+      setRemoveEditQr(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to update photographer");
     } finally {
@@ -490,16 +496,17 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
     if (savingSelf) return;
     setSavingSelf(true);
     try {
-      let qrUrl = currentCrew.gcash_qr_url;
+      let qrUrl: string | null = removeMyQr ? null : currentCrew.gcash_qr_url;
       const supabase = createBrowserSupabaseClient();
       if (myQrFile) {
         if (supabase && isLiveSupabase) {
           const ext = myQrFile.name.split(".").pop() || "jpg";
-          qrUrl = await uploadFileToBucket(
+          const uploadedUrl = await uploadFileToBucket(
             "race-photos",
             `qr/${currentCrew.id}.${ext}`,
             myQrFile
           );
+          qrUrl = uploadedUrl ? `${uploadedUrl}?v=${Date.now()}` : null;
         } else {
           qrUrl = URL.createObjectURL(myQrFile);
         }
@@ -516,6 +523,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
         "Your photographer profile and GCash details have been updated!"
       );
       setMyQrFile(null);
+      setRemoveMyQr(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save profile");
     } finally {
@@ -624,9 +632,52 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
               id="self-qr"
               type="file"
               accept="image/*"
-              onChange={(e) => setMyQrFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                setMyQrFile(file);
+                if (file) setRemoveMyQr(false);
+              }}
               className="text-xs br-muted"
             />
+            {!removeMyQr && (myQrFile || currentCrew.gcash_qr_url) && (
+              <div className="mt-2 flex items-center gap-2.5">
+                <img
+                  src={
+                    myQrFile
+                      ? URL.createObjectURL(myQrFile)
+                      : currentCrew.gcash_qr_url || ""
+                  }
+                  alt="Saved Personal GCash QR"
+                  className="w-14 h-14 rounded-lg object-contain bg-white p-1 border"
+                  style={{ borderColor: "var(--br-border)" }}
+                />
+                <div className="space-y-1">
+                  <div className="text-[11px] br-muted">
+                    {myQrFile ? "New QR selected (click Save)" : "Current Saved QR"}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMyQrFile(null);
+                      setRemoveMyQr(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--br-surface-2)",
+                      borderColor: "var(--br-border)",
+                      color: "var(--br-text)"
+                    }}
+                  >
+                    Remove QR
+                  </button>
+                </div>
+              </div>
+            )}
+            {removeMyQr && (
+              <div className="mt-2 text-[11px] br-muted">
+                QR will be removed when you click Save My Profile.
+              </div>
+            )}
           </div>
 
           <button
@@ -1182,9 +1233,47 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
                                 <input
                                   type="file"
                                   accept="image/*"
-                                  onChange={(e) => setEditQrFile(e.target.files?.[0] ?? null)}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0] ?? null;
+                                    setEditQrFile(file);
+                                    if (file) setRemoveEditQr(false);
+                                  }}
                                   className="w-full text-[11px] br-muted pt-1"
                                 />
+                                {!removeEditQr && (editQrFile || pg.gcash_qr_url) && (
+                                  <div className="mt-2 flex items-center gap-2">
+                                    <img
+                                      src={
+                                        editQrFile
+                                          ? URL.createObjectURL(editQrFile)
+                                          : pg.gcash_qr_url || ""
+                                      }
+                                      alt={`${pg.name} GCash QR`}
+                                      className="w-12 h-12 rounded-lg object-contain bg-white p-1 border"
+                                      style={{ borderColor: "var(--br-border)" }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditQrFile(null);
+                                        setRemoveEditQr(true);
+                                      }}
+                                      className="px-2 py-1 rounded-lg border text-[11px] font-semibold"
+                                      style={{
+                                        backgroundColor: "var(--br-surface-2)",
+                                        borderColor: "var(--br-border)",
+                                        color: "var(--br-text)"
+                                      }}
+                                    >
+                                      Remove QR
+                                    </button>
+                                  </div>
+                                )}
+                                {removeEditQr && (
+                                  <div className="mt-1.5 text-[11px] br-muted">
+                                    QR will be removed on Save.
+                                  </div>
+                                )}
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -1201,6 +1290,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
                                 onClick={() => {
                                   setEditingId(null);
                                   setEditQrFile(null);
+                                  setRemoveEditQr(false);
                                 }}
                                 className="px-3 py-1.5 rounded-lg border text-xs font-semibold"
                                 style={{
