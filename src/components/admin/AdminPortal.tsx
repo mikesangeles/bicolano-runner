@@ -5,17 +5,19 @@ import { useApp } from "@/context/AppContext";
 import { fetchAdminTransactions } from "@/lib/data";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
+import { ManagePhotosTab } from "@/components/admin/ManagePhotosTab";
 import { ReceiptsOrdersTab } from "@/components/admin/ReceiptsOrdersTab";
 import { MerchManagerTab } from "@/components/admin/MerchManagerTab";
 import { TeamCrewTab } from "@/components/admin/TeamCrewTab";
 import { SettingsTab } from "@/components/admin/SettingsTab";
 import type { Photographer } from "@/types/database";
 
-type AdminTab = "upload" | "receipts" | "merch" | "team" | "settings";
+type AdminTab = "upload" | "photos" | "receipts" | "merch" | "team" | "settings";
 
 export function AdminPortal() {
   const {
     photographers,
+    photos,
     setUnlockRequests,
     setOrders,
     isLiveSupabase,
@@ -187,8 +189,20 @@ export function AdminPortal() {
   if (!currentCrew) return null;
 
   const isSuperAdmin = currentCrew.role === "super_admin";
+  const untaggedCount = photos.filter((p) => {
+    if (!isSuperAdmin && p.photographer_id !== currentCrew.id) return false;
+    return p.bib_numbers.length === 0;
+  }).length;
+
   const tabs: Array<{ id: AdminTab; label: string; superOnly?: boolean }> = [
     { id: "upload", label: "Bulk Upload & Bib OCR" },
+    {
+      id: "photos",
+      label:
+        untaggedCount > 0
+          ? `Manage Photos & Bibs (${untaggedCount} untagged)`
+          : "Manage Photos & Bibs"
+    },
     { id: "receipts", label: "Receipts & Orders", superOnly: true },
     { id: "merch", label: "Merch Manager", superOnly: true },
     { id: "team", label: isSuperAdmin ? "Team & Photographers" : "My Profile & GCash" },
@@ -289,6 +303,7 @@ export function AdminPortal() {
       </nav>
 
       {safeActiveTab === "upload" && <BulkUploadTab currentCrew={currentCrew} />}
+      {safeActiveTab === "photos" && <ManagePhotosTab currentCrew={currentCrew} />}
       {safeActiveTab === "receipts" && isSuperAdmin && <ReceiptsOrdersTab />}
       {safeActiveTab === "merch" && isSuperAdmin && <MerchManagerTab />}
       {safeActiveTab === "team" && <TeamCrewTab currentCrew={currentCrew} />}

@@ -81,6 +81,31 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
     );
   }
 
+  async function rescanStagedBib(id: string) {
+    const target = staged.find((row) => row.id === id);
+    if (!target) return;
+    setStaged((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, ocrStatus: "scanning" } : row))
+    );
+    const detected = await detectBibNumbersBrowser(target.file);
+    setStaged((prev) =>
+      prev.map((row) =>
+        row.id === id
+          ? {
+              ...row,
+              bibsText: detected.length ? detected.join(", ") : row.bibsText,
+              ocrStatus: "done"
+            }
+          : row
+      )
+    );
+    showToast(
+      detected.length
+        ? `Detected bib(s): #${detected.join(", #")}`
+        : "No bib detected — enter manually"
+    );
+  }
+
   function removeStaged(id: string) {
     setStaged((prev) => prev.filter((row) => row.id !== id));
   }
@@ -305,50 +330,67 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {staged.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border p-3 space-y-2.5"
-                style={{
-                  backgroundColor: "var(--br-bg)",
-                  borderColor: "var(--br-border)"
-                }}
-              >
-                <div className="aspect-[3/4] rounded-lg overflow-hidden bg-black">
-                  <img
-                    src={item.previewSrc}
-                    alt={item.file.name}
-                    className="w-full h-full object-cover object-top"
-                  />
-                </div>
-                <div className="text-xs font-semibold truncate">{item.file.name}</div>
-                <div>
-                  <label className="block text-xs br-muted mb-1">
-                    Detected Bibs{" "}
-                    {item.ocrStatus === "scanning" ? "(Scanning OCR...)" : "(comma-separated)"}
-                  </label>
-                  <input
-                    type="text"
-                    value={item.bibsText}
-                    onChange={(e) => updateStagedBibs(item.id, e.target.value)}
-                    placeholder="e.g. 10196, 5605"
-                    className="w-full rounded-lg border px-2.5 py-1.5 text-xs"
-                    style={{
-                      backgroundColor: "var(--br-card)",
-                      borderColor: "var(--br-border)",
-                      color: "var(--br-text)"
-                    }}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => removeStaged(item.id)}
-                  className="text-xs br-muted hover:underline"
+            {staged.map((item) => {
+              const hasBib = item.bibsText.trim().length > 0;
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-xl border p-3 space-y-2.5"
+                  style={{
+                    backgroundColor: "var(--br-bg)",
+                    borderColor: "var(--br-border)"
+                  }}
                 >
-                  Remove from batch
-                </button>
-              </div>
-            ))}
+                  <div className="aspect-[3/4] rounded-lg overflow-hidden bg-black">
+                    <img
+                      src={item.previewSrc}
+                      alt={item.file.name}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  </div>
+                  <div className="text-xs font-semibold truncate">{item.file.name}</div>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs br-muted">
+                        {item.ocrStatus === "scanning"
+                          ? "Scanning torso OCR..."
+                          : hasBib
+                          ? "Found bib(s)"
+                          : "No bib detected — enter manually"}
+                      </label>
+                      <button
+                        type="button"
+                        disabled={item.ocrStatus === "scanning"}
+                        onClick={() => rescanStagedBib(item.id)}
+                        className="text-xs font-semibold hover:underline disabled:opacity-50"
+                        style={{ color: "var(--br-orange)" }}
+                      >
+                        Re-Scan
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={item.bibsText}
+                      onChange={(e) => updateStagedBibs(item.id, e.target.value)}
+                      placeholder="e.g. 10196, 5605"
+                      className="w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                      style={{
+                        backgroundColor: "var(--br-card)",
+                        borderColor: "var(--br-border)",
+                        color: "var(--br-text)"
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeStaged(item.id)}
+                    className="text-xs br-muted hover:underline"
+                  >
+                    Remove from batch
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
