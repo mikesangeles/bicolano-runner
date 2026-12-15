@@ -57,6 +57,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
   const [authMgmtEnabled, setAuthMgmtEnabled] = useState<boolean | null>(
     isLiveSupabase ? null : true
   );
+  const [authMgmtError, setAuthMgmtError] = useState<string | null>(null);
 
   // New photographer form state (Super Admin)
   const [name, setName] = useState<string>("");
@@ -100,7 +101,10 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
 
     async function checkCrewAuthAvailability() {
       if (!isSuperAdmin || !isLiveSupabase) {
-        if (!cancelled) setAuthMgmtEnabled(!isLiveSupabase);
+        if (!cancelled) {
+          setAuthMgmtEnabled(!isLiveSupabase);
+          setAuthMgmtError(null);
+        }
         return;
       }
 
@@ -110,16 +114,23 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
           method: "GET",
           headers
         });
+        const data = (await res.json().catch(() => ({}))) as CrewAuthApiResponse;
         if (!res.ok) {
-          if (!cancelled) setAuthMgmtEnabled(false);
+          if (!cancelled) {
+            setAuthMgmtEnabled(false);
+            setAuthMgmtError(data.error || `Crew auth check failed (HTTP ${res.status}).`);
+          }
           return;
         }
-        const data = (await res.json()) as CrewAuthApiResponse;
         if (!cancelled) {
           setAuthMgmtEnabled(Boolean(data.enabled));
+          setAuthMgmtError(null);
         }
       } catch {
-        if (!cancelled) setAuthMgmtEnabled(false);
+        if (!cancelled) {
+          setAuthMgmtEnabled(false);
+          setAuthMgmtError("Could not reach /api/admin/crew-auth.");
+        }
       }
     }
 
@@ -957,8 +968,15 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
               borderColor: "var(--br-border)"
             }}
           >
-            <strong className="font-bold">Note:</strong> One-click login creation &amp; password reset isn&apos;t enabled yet. Add{" "}
-            <code className="font-mono font-semibold">SUPABASE_SERVICE_ROLE_KEY</code> in Vercel Environment Variables to manage crew passwords directly here (or create users in Supabase &rarr; Authentication &rarr; Users).
+            <strong className="font-bold">Note:</strong>{" "}
+            {authMgmtError ? (
+              <span>{authMgmtError}</span>
+            ) : (
+              <>
+                One-click login creation &amp; password reset isn&apos;t enabled yet. Add{" "}
+                <code className="font-mono font-semibold">SUPABASE_SERVICE_ROLE_KEY</code> in Vercel Environment Variables to manage crew passwords directly here (or create users in Supabase &rarr; Authentication &rarr; Users).
+              </>
+            )}
           </div>
         )}
 

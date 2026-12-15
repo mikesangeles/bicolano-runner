@@ -50,6 +50,7 @@ async function verifySuperAdmin(
   | { ok: false; status: number; error: string }
 > {
   let callerUserId: string | null = null;
+  let callerEmail: string | null = null;
 
   const authHeader = request.headers.get("authorization") ?? "";
   const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -57,8 +58,12 @@ async function verifySuperAdmin(
 
   if (token) {
     const { data, error } = await admin.auth.getUser(token);
-    if (!error && data.user) {
+    if (error) {
+      return { ok: false, status: 401, error: `Auth token error: ${error.message}` };
+    }
+    if (data.user) {
       callerUserId = data.user.id;
+      callerEmail = data.user.email ?? null;
     }
   } else {
     const serverClient = await createServerSupabaseClient();
@@ -66,6 +71,7 @@ async function verifySuperAdmin(
       const { data, error } = await serverClient.auth.getUser();
       if (!error && data.user) {
         callerUserId = data.user.id;
+        callerEmail = data.user.email ?? null;
       }
     }
   }
@@ -74,19 +80,58 @@ async function verifySuperAdmin(
     return { ok: false, status: 401, error: "Sign in required." };
   }
 
-  const { data: row, error: rowErr } = await admin
+  let { data: row, error: rowErr } = await admin
     .from("photographers")
     .select("id, role, is_active, email")
     .eq("auth_user_id", callerUserId)
-    .eq("role", "super_admin")
-    .eq("is_active", true)
     .maybeSingle();
 
-  if (rowErr || !row) {
-    return { ok: false, status: 403, error: "Super Admin access required." };
+  if (rowErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `Database lookup error (check SUPABASE_SERVICE_ROLE_KEY): ${rowErr.message}`
+    };
   }
 
-  return { ok: true, callerPhotographer: row as CallerPhotographerRow };
+  if (!row && callerEmail) {
+    const byEmail = await admin
+      .from("photographers")
+      .select("id, role, is_active, email")
+      .ilike("email", callerEmail.trim())
+      .maybeSingle();
+
+    if (byEmail.error) {
+      return {
+        ok: false,
+        status: 500,
+        error: `Database email lookup error: ${byEmail.error.message}`
+      };
+    }
+    row = byEmail.data;
+  }
+
+  if (!row) {
+    return {
+      ok: false,
+      status: 403,
+      error: `No photographer profile linked to ${callerEmail || callerUserId}.`
+    };
+  }
+
+  const typedRow = row as CallerPhotographerRow;
+  if (!typedRow.is_active) {
+    return { ok: false, status: 403, error: "Your crew account is paused." };
+  }
+  if (typedRow.role !== "super_admin") {
+    return {
+      ok: false,
+      status: 403,
+      error: `Super Admin access required (your role is "${typedRow.role}").`
+    };
+  }
+
+  return { ok: true, callerPhotographer: typedRow };
 }
 
 export async function GET(request: NextRequest) {
