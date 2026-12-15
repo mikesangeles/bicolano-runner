@@ -1,0 +1,449 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useApp } from "@/context/AppContext";
+import { detectBibNumbersBrowser } from "@/lib/image-tools";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import type { Photographer, RacePhoto } from "@/types/database";
+
+interface DraftEdit {
+  bibsText: string;
+  kmMarker: string;
+  shotTime: string;
+}
+
+export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) {
+  const {
+    photos,
+    setPhotos,
+    events,
+    photographers,
+    isLiveSupabase,
+    showToast
+  } = useApp();
+
+  const isSuperAdmin = currentCrew.role === "super_admin";
+
+  const [eventFilter, setEventFilter] = useState<string>("all");
+  const [pgFilter, setPgFilter] = useState<string>("all");
+  const [searchText, setSearchText] = useState<string>("");
+  const [untaggedOnly, setUntaggedOnly] = useState<boolean>(false);
+
+  const [drafts, setDrafts] = useState<Record<string, DraftEdit>>({});
+  const [scanningId, setScanningId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const crewVisiblePhotos = useMemo(() => {
+    if (isSuperAdmin) return photos;
+    return photos.filter((p) => p.photographer_id === currentCrew.id);
+  }, [photos, isSuperAdmin, currentCrew.id]);
+
+  const untaggedCount = useMemo(
+    () => crewVisiblePhotos.filter((p) => p.bib_numbers.length === 0).length,
+    [crewVisiblePhotos]
+  );
+
+  const eventMap = useMemo(() => {
+    const map = new Map<string, string>();
+    events.forEach((e) => map.set(e.id, e.name));
+    return map;
+  }, [events]);
+
+  const photographerMap = useMemo(() => {
+    const map = new Map<string, string>();
+    photographers.forEach((p) => map.set(p.id, p.name));
+    return map;
+  }, [photographers]);
+
+  const filteredPhotos = useMemo(() => {
+    const q = searchText.trim().replace(/^#/, "").toLowerCase();
+    return crewVisiblePhotos.filter((p) => {
+      if (untaggedOnly && p.bib_numbers.length > 0) return false;
+      if (eventFilter !== "all" && p.event_id !== eventFilter) return false;
+      if (isSuperAdmin && pgFilter !== "all" && p.photographer_id !== pgFilter)
+        return false;
+      if (!q) return true;
+      const evName = (eventMap.get(p.event_id) ?? "").toLowerCase();
+      return (
+        p.bib_numbers.some((b) => b.toLowerCase().includes(q)) ||
+        p.km_marker.toLowerCase().includes(q) ||
+        evName.includes(q)
+      );
+    });
+  }, [
+    crewVisiblePhotos,
+    untaggedOnly,
+    eventFilter,
+    isSuperAdmin,
+    pgFilter,
+    searchText,
+    eventMap
+  ]);
+
+  function getDraft(p: RacePhoto): DraftEdit {
+    return (
+      drafts[p.id] ?? {
+        bibsText: p.bib_numbers.join(", "),
+        kmMarker: p.km_marker,
+        shotTime: p.shot_time
+      }
+    );
+  }
+
+  function updateDraft(p: RacePhoto, patch: Partial<DraftEdit>) {
+    const current = getDraft(p);
+    setDrafts((prev) => ({
+      ...prev,
+      [p.id]: { ...current, ...patch }
+    }));
+  }
+
+  async function handleRescan(p: RacePhoto) {
+    if (scanningId) return;
+    setScanningId(p.id);
+    try {
+      const detected = await detectBibNumbersBrowser(p.preview_url);
+      if (detected.length > 0) {
+        updateDraft(p, { bibsText: detected.join(", ") });
+        showToast(`Detected bib(s): #${detected.join(", #")} — click Save Changes`);
+      } else {
+        showToast("No bib detected automatically — enter bib manually");
+      }
+    } finally {
+      setScanningId(null);
+    }
+  }
+
+  async function handleSave(p: RacePhoto) {
+    if (savingId) return;
+    const draft = getDraft(p);
+    const bibs = Array.from(
+      new Set(
+        draft.bibsText
+          .split(/[\s,]+/)
+          .map((s) => s.replace(/^#/, "").trim())
+          .filter(Boolean)
+      )
+    );
+    const km = draft.kmMarker.trim() || "Finish Line";
+    const time = draft.shotTime.trim() || "06:30 AM";
+
+    setSavingId(p.id);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      if (supabase && isLiveSupabase) {
+        const { error } = await supabase
+          .from("photos")
+          .update({
+            bib_numbers: bibs,
+            km_marker: km,
+            shot_time: time
+          })
+          .eq("id", p.id);
+        if (error) throw new Error(error.message);
+      }
+
+      setPhotos((prev) =>
+        prev.map((row) =>
+          row.id === p.id
+            ? { ...row, bib_numbers: bibs, km_marker: km, shot_time: time }
+            : row
+        )
+      );
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[p.id];
+        return next;
+      });
+      showToast(
+        bibs.length
+          ? `Saved bibs (#${bibs.join(", #")})`
+          : "Saved photo details (untagged)"
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not update photo");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function handleDelete(p: RacePhoto) {
+    if (deletingId) return;
+    setDeletingId(p.id);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      if (supabase && isLiveSupabase) {
+        const { error } = await supabase.from("photos").delete().eq("id", p.id);
+        if (error) throw new Error(error.message);
+      }
+      setPhotos((prev) => prev.filter((row) => row.id !== p.id));
+      setConfirmDeleteId(null);
+      showToast("Photo removed from gallery");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete photo");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Filters */}
+      <div className="rounded-2xl border p-4 sm:p-5 space-y-4 br-surface-flat">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold">Post-Upload Bib Editor</h2>
+            <p className="text-sm br-muted mt-0.5">
+              Fix missed bibs, re-run upgraded OCR, or update KM markers after publishing.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUntaggedOnly((v) => !v)}
+            className="px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold br-tabular transition-colors"
+            style={{
+              backgroundColor: untaggedOnly ? "var(--br-primary)" : "var(--br-bg)",
+              borderColor: untaggedOnly ? "var(--br-primary)" : "var(--br-border)",
+              color: untaggedOnly ? "#FFFFFF" : "var(--br-text)"
+            }}
+          >
+            Untagged Only ({untaggedCount})
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label htmlFor="mp-search" className="block text-xs font-semibold mb-1">
+              Search Bib, Location, or Event
+            </label>
+            <input
+              id="mp-search"
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="e.g. 10196 or Finish..."
+              className="w-full rounded-xl border px-3 py-2 text-sm"
+              style={{
+                backgroundColor: "var(--br-bg)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="mp-event" className="block text-xs font-semibold mb-1">
+              Filter by Event
+            </label>
+            <select
+              id="mp-event"
+              value={eventFilter}
+              onChange={(e) => setEventFilter(e.target.value)}
+              className="w-full rounded-xl border px-3 py-2 text-sm"
+              style={{
+                backgroundColor: "var(--br-bg)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              <option value="all">All Events</option>
+              {events.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {isSuperAdmin && (
+            <div>
+              <label htmlFor="mp-pg" className="block text-xs font-semibold mb-1">
+                Filter by Photographer
+              </label>
+              <select
+                id="mp-pg"
+                value={pgFilter}
+                onChange={(e) => setPgFilter(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                <option value="all">All Photographers</option>
+                {photographers.map((pg) => (
+                  <option key={pg.id} value={pg.id}>
+                    {pg.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Photo Grid */}
+      {filteredPhotos.length === 0 ? (
+        <div className="rounded-2xl border p-8 text-center text-sm br-muted br-surface-flat">
+          No photos match your current filter.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredPhotos.map((photo) => {
+            const draft = getDraft(photo);
+            const evName = eventMap.get(photo.event_id) ?? "Race Event";
+            const pgName = photographerMap.get(photo.photographer_id) ?? "Crew";
+            const isUntagged = photo.bib_numbers.length === 0;
+            const isConfirming = confirmDeleteId === photo.id;
+
+            return (
+              <article
+                key={photo.id}
+                className="rounded-2xl border overflow-hidden flex flex-col br-surface-flat"
+              >
+                <div className="relative aspect-[3/4] bg-black">
+                  <img
+                    src={photo.preview_url}
+                    alt={`${evName} photo`}
+                    className="w-full h-full object-cover object-top"
+                  />
+                </div>
+
+                <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold truncate">{evName}</span>
+                      <span
+                        className="font-semibold shrink-0"
+                        style={{
+                          color: isUntagged ? "var(--br-orange)" : "var(--br-green-text)"
+                        }}
+                      >
+                        {isUntagged ? "Untagged" : `${photo.bib_numbers.length} bib(s)`}
+                      </span>
+                    </div>
+
+                    <div className="text-xs br-muted br-tabular">
+                      Shot by {pgName} · {photo.votes} votes · {photo.free_downloads} downloads
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">
+                        Bib Numbers (comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.bibsText}
+                        onChange={(e) => updateDraft(photo, { bibsText: e.target.value })}
+                        placeholder="e.g. 10196, 5605"
+                        className="w-full rounded-lg border px-2.5 py-1.5 text-xs br-tabular"
+                        style={{
+                          backgroundColor: "var(--br-bg)",
+                          borderColor: "var(--br-border)",
+                          color: "var(--br-text)"
+                        }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs br-muted mb-1">KM / Spot</label>
+                        <input
+                          type="text"
+                          value={draft.kmMarker}
+                          onChange={(e) => updateDraft(photo, { kmMarker: e.target.value })}
+                          className="w-full rounded-lg border px-2 py-1 text-xs"
+                          style={{
+                            backgroundColor: "var(--br-bg)",
+                            borderColor: "var(--br-border)",
+                            color: "var(--br-text)"
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs br-muted mb-1">Shot Time</label>
+                        <input
+                          type="text"
+                          value={draft.shotTime}
+                          onChange={(e) => updateDraft(photo, { shotTime: e.target.value })}
+                          className="w-full rounded-lg border px-2 py-1 text-xs"
+                          style={{
+                            backgroundColor: "var(--br-bg)",
+                            borderColor: "var(--br-border)",
+                            color: "var(--br-text)"
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--br-border)" }}>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={scanningId === photo.id}
+                        onClick={() => handleRescan(photo)}
+                        className="py-1.5 px-2.5 rounded-lg border text-xs font-semibold disabled:opacity-60"
+                        style={{
+                          backgroundColor: "var(--br-surface-2)",
+                          borderColor: "var(--br-border)",
+                          color: "var(--br-text)"
+                        }}
+                      >
+                        {scanningId === photo.id ? "Scanning..." : "Re-Scan OCR"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingId === photo.id}
+                        onClick={() => handleSave(photo)}
+                        className="py-1.5 px-2.5 rounded-lg text-xs font-bold br-btn-primary disabled:opacity-60"
+                      >
+                        {savingId === photo.id ? "Saving..." : "Save Changes"}
+                      </button>
+                    </div>
+
+                    {isConfirming ? (
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="br-muted">Delete this photo?</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 rounded border"
+                            style={{ borderColor: "var(--br-border)" }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === photo.id}
+                            onClick={() => handleDelete(photo)}
+                            className="px-2 py-1 rounded font-bold text-white"
+                            style={{ backgroundColor: "var(--br-primary)" }}
+                          >
+                            {deletingId === photo.id ? "Deleting..." : "Confirm"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(photo.id)}
+                        className="text-xs br-muted hover:underline"
+                      >
+                        Delete photo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
