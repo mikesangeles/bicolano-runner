@@ -47,6 +47,7 @@ interface AppContextValue {
   setUnlockRequests: React.Dispatch<React.SetStateAction<UnlockRequest[]>>;
   orders: MerchOrder[];
   setOrders: React.Dispatch<React.SetStateAction<MerchOrder[]>>;
+  recordLocalOrder: (order: MerchOrder) => void;
   cart: CartItem[];
   addToCart: (productId: string, size: MerchSize, qty: number) => void;
   updateCartQty: (index: number, delta: number) => void;
@@ -70,11 +71,13 @@ const STORAGE_CART_KEY = "br_cart_v1";
 const STORAGE_SAVED_KEY = "br_saved_photos_v1";
 const STORAGE_UNLOCKED_KEY = "br_unlocked_photos_v1";
 const STORAGE_RSVP_KEY = "br_rsvp_events_v1";
+const STORAGE_ORDERS_KEY = "br_my_orders_v1";
 const STORAGE_THEME_KEY = "br_theme_v1";
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const liveModeConfigured = isSupabaseConfigured();
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [isLiveSupabase, setIsLiveSupabase] = useState<boolean>(false);
+  const [isLiveSupabase, setIsLiveSupabase] = useState<boolean>(liveModeConfigured);
   const [loadingData, setLoadingData] = useState<boolean>(true);
 
   const [settings, setSettings] = useState<AppSettings>(DEMO_SETTINGS);
@@ -83,18 +86,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [photos, setPhotos] = useState<RacePhoto[]>(DEMO_PHOTOS);
   const [merch, setMerch] = useState<MerchProduct[]>(DEMO_MERCH);
   const [clubs, setClubs] = useState<RunningClub[]>(DEMO_CLUBS);
-  const [unlockRequests, setUnlockRequests] = useState<UnlockRequest[]>(DEMO_UNLOCK_REQUESTS);
-  const [orders, setOrders] = useState<MerchOrder[]>(DEMO_ORDERS);
+  const [unlockRequests, setUnlockRequests] = useState<UnlockRequest[]>(
+    liveModeConfigured ? [] : DEMO_UNLOCK_REQUESTS
+  );
+  const [orders, setOrders] = useState<MerchOrder[]>(liveModeConfigured ? [] : DEMO_ORDERS);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState<boolean>(false);
-  const [savedPhotoIds, setSavedPhotoIds] = useState<string[]>([
-    "33333333-3333-4333-8333-333333333301"
-  ]);
+  const [savedPhotoIds, setSavedPhotoIds] = useState<string[]>(
+    liveModeConfigured ? [] : ["33333333-3333-4333-8333-333333333301"]
+  );
   const [unlockedPhotoIds, setUnlockedPhotoIds] = useState<string[]>([]);
-  const [rsvpEventIds, setRsvpEventIds] = useState<string[]>([
-    "22222222-2222-4222-8222-222222222204"
-  ]);
+  const [rsvpEventIds, setRsvpEventIds] = useState<string[]>(
+    liveModeConfigured ? [] : ["22222222-2222-4222-8222-222222222204"]
+  );
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -122,6 +127,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (rawUnlocked) setUnlockedPhotoIds(JSON.parse(rawUnlocked) as string[]);
       const rawRsvp = localStorage.getItem(STORAGE_RSVP_KEY);
       if (rawRsvp) setRsvpEventIds(JSON.parse(rawRsvp) as string[]);
+      const rawOrders = localStorage.getItem(STORAGE_ORDERS_KEY);
+      if (rawOrders) {
+        const parsed = JSON.parse(rawOrders) as MerchOrder[];
+        if (Array.isArray(parsed)) setOrders(parsed);
+      }
     } catch {
       // Ignore storage parse failures
     }
@@ -157,6 +167,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
+
+  const recordLocalOrder = useCallback((order: MerchOrder) => {
+    setOrders((prev) => {
+      const next = [order, ...prev.filter((o) => o.order_ref !== order.order_ref)];
+      try {
+        localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(next.slice(0, 15)));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  }, []);
 
   const persistCart = (next: CartItem[]) => {
     try {
@@ -275,6 +297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUnlockRequests,
         orders,
         setOrders,
+        recordLocalOrder,
         cart,
         addToCart,
         updateCartQty,

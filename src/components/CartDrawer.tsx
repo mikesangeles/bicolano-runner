@@ -18,7 +18,7 @@ export function CartDrawer() {
     updateCartQty,
     removeCartItem,
     clearCart,
-    setOrders,
+    recordLocalOrder,
     showToast
   } = useApp();
 
@@ -114,7 +114,7 @@ export function CartDrawer() {
         }
       }
 
-      setOrders((prev) => [savedOrder, ...prev]);
+      recordLocalOrder(savedOrder);
       setConfirmedOrder(savedOrder);
       clearCart();
       setGcashRef("");
@@ -334,8 +334,30 @@ export function CartDrawer() {
                       }}
                     >
                       <div className="font-bold">Send GCash to {settings.team_gcash_name}</div>
-                      <div className="br-muted br-tabular">
-                        GCash #: <strong style={{ color: "var(--br-text)" }}>{settings.team_gcash_number}</strong>
+                      <div className="flex flex-wrap items-center gap-2 br-muted br-tabular">
+                        <span>
+                          GCash #:{" "}
+                          <strong style={{ color: "var(--br-text)" }}>
+                            {settings.team_gcash_number}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof navigator !== "undefined" && navigator.clipboard) {
+                              void navigator.clipboard.writeText(settings.team_gcash_number);
+                            }
+                            showToast(`Copied GCash #: ${settings.team_gcash_number}`);
+                          }}
+                          className="px-2 py-0.5 rounded border text-[11px] font-semibold"
+                          style={{
+                            backgroundColor: "var(--br-card)",
+                            borderColor: "var(--br-border)",
+                            color: "var(--br-text)"
+                          }}
+                        >
+                          Copy #
+                        </button>
                       </div>
                       {settings.team_gcash_qr_url && (
                         <img
@@ -351,6 +373,7 @@ export function CartDrawer() {
                         <input
                           id="cart-gcash-ref"
                           type="text"
+                          required={paymentMethod === "GCash / Maya"}
                           value={gcashRef}
                           onChange={(e) => setGcashRef(e.target.value)}
                           placeholder="e.g. 901482710"

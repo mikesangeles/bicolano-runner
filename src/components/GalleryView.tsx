@@ -58,11 +58,12 @@ export function GalleryView() {
   const filteredPhotos = useMemo(() => {
     const q = search.trim().replace(/^#/, "").toLowerCase();
     return photos.filter((p) => {
+      const ev = eventById.get(p.event_id);
+      if (ev?.status === "archived") return false;
       if (selectedEventId !== "all" && p.event_id !== selectedEventId) return false;
       if (selectedPhotographerId !== "all" && p.photographer_id !== selectedPhotographerId)
         return false;
       if (!q) return true;
-      const ev = eventById.get(p.event_id);
       const pg = photographerById.get(p.photographer_id);
       return (
         p.bib_numbers.some((b) => b.toLowerCase().includes(q)) ||
@@ -350,7 +351,9 @@ export function GalleryView() {
         <div className="rounded-2xl border p-8 text-center space-y-2 br-surface-flat">
           <div className="text-sm font-bold">No photos matched that search</div>
           <p className="text-sm br-muted">
-            Try searching bib #10196, #5605, or #21169, or clear your filters.
+            {quickBibs.length
+              ? `Try searching bib ${quickBibs.map((b) => `#${b}`).join(", ")}, or clear your filters.`
+              : "Try a different bib number, photographer, or clear your filters."}
           </p>
         </div>
       ) : (
