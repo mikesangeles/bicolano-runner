@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { formatPeso } from "@/lib/data";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
@@ -16,6 +16,38 @@ export function ReceiptsOrdersTab() {
     isLiveSupabase,
     showToast
   } = useApp();
+
+  const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
+
+  async function handleViewReceipt(rowId: string, receiptPath: string | null) {
+    if (!receiptPath) return;
+    if (/^https?:\/\//i.test(receiptPath)) {
+      setPreviewReceiptUrl(receiptPath);
+      return;
+    }
+
+    const supabase = createBrowserSupabaseClient();
+    if (!supabase || !isLiveSupabase) {
+      showToast("Receipt preview is available in live Supabase mode.");
+      return;
+    }
+
+    setLoadingReceiptId(rowId);
+    try {
+      const { data, error } = await supabase.storage
+        .from("receipts")
+        .createSignedUrl(receiptPath, 300);
+      if (error || !data?.signedUrl) {
+        throw new Error(error?.message || "Could not load receipt image.");
+      }
+      setPreviewReceiptUrl(data.signedUrl);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load receipt");
+    } finally {
+      setLoadingReceiptId(null);
+    }
+  }
 
   async function updateUnlockStatus(id: string, status: UnlockRequest["status"]) {
     const supabase = createBrowserSupabaseClient();
@@ -96,7 +128,20 @@ export function ReceiptsOrdersTab() {
                         <div className="text-xs br-muted">Bib #{req.bib_number}</div>
                       </td>
                       <td className="py-3 pr-4">{pgName}</td>
-                      <td className="py-3 pr-4 font-semibold">{req.gcash_ref}</td>
+                      <td className="py-3 pr-4">
+                        <div className="font-semibold">{req.gcash_ref}</div>
+                        {req.receipt_url && (
+                          <button
+                            type="button"
+                            disabled={loadingReceiptId === req.id}
+                            onClick={() => handleViewReceipt(req.id, req.receipt_url)}
+                            className="text-xs underline mt-0.5 disabled:opacity-60"
+                            style={{ color: "var(--br-orange)" }}
+                          >
+                            {loadingReceiptId === req.id ? "Loading..." : "View Receipt"}
+                          </button>
+                        )}
+                      </td>
                       <td className="py-3 pr-4 font-bold" style={{ color: "var(--br-green-text)" }}>
                         {formatPeso(req.amount_php)}
                       </td>
@@ -168,9 +213,22 @@ export function ReceiptsOrdersTab() {
                       {ord.items.map((i) => `${i.qty}× ${i.name} (${i.size})`).join(", ")}
                     </td>
                     <td className="py-3 pr-4 text-xs br-muted">
-                      {ord.fulfillment === "pickup" ? "Booth Pickup" : "Delivery"} ·{" "}
-                      {ord.payment_method}
-                      {ord.gcash_ref ? ` · Ref: ${ord.gcash_ref}` : ""}
+                      <div>
+                        {ord.fulfillment === "pickup" ? "Booth Pickup" : "Delivery"} ·{" "}
+                        {ord.payment_method}
+                        {ord.gcash_ref ? ` · Ref: ${ord.gcash_ref}` : ""}
+                      </div>
+                      {ord.receipt_url && (
+                        <button
+                          type="button"
+                          disabled={loadingReceiptId === ord.id}
+                          onClick={() => handleViewReceipt(ord.id, ord.receipt_url)}
+                          className="underline mt-0.5 disabled:opacity-60"
+                          style={{ color: "var(--br-orange)" }}
+                        >
+                          {loadingReceiptId === ord.id ? "Loading..." : "View Receipt"}
+                        </button>
+                      )}
                     </td>
                     <td className="py-3 pr-4 font-bold" style={{ color: "var(--br-gold-text)" }}>
                       {formatPeso(ord.total_php)}
@@ -202,6 +260,42 @@ export function ReceiptsOrdersTab() {
           </div>
         )}
       </section>
+
+      {/* Receipt Preview Modal */}
+      {previewReceiptUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewReceiptUrl(null)}
+        >
+          <div
+            className="rounded-2xl border max-w-md w-full p-4 space-y-3 br-surface"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold">Uploaded GCash Receipt</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewReceiptUrl(null)}
+                className="px-3 py-1 rounded-lg border text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--br-surface-2)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                Close
+              </button>
+            </div>
+            <img
+              src={previewReceiptUrl}
+              alt="GCash payment receipt"
+              className="w-full max-h-[70vh] object-contain rounded-xl bg-black"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

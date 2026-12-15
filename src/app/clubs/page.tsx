@@ -1,19 +1,39 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useApp } from "@/context/AppContext";
+
+const STORAGE_CLUBS_KEY = "br_joined_clubs_v1";
 
 export default function ClubsPage() {
   const { clubs, showToast } = useApp();
   const [joinedIds, setJoinedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_CLUBS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as string[];
+        if (Array.isArray(parsed)) setJoinedIds(parsed);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const activeClubs = clubs.filter((c) => c.is_active);
 
   function toggleJoin(id: string, name: string) {
     setJoinedIds((prev) => {
       const exists = prev.includes(id);
+      const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem(STORAGE_CLUBS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
       showToast(exists ? `Left ${name} schedule alerts` : `Joined ${name} weekly LSD alerts!`);
-      return exists ? prev.filter((x) => x !== id) : [...prev, id];
+      return next;
     });
   }
 

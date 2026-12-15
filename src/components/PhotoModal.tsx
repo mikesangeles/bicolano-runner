@@ -377,13 +377,36 @@ export function PhotoModal({
                     </button>
                   </div>
 
-                  <div className="br-muted br-tabular">
-                    Send <strong>{formatPeso(selectedAmount)}</strong> to{" "}
-                    <strong style={{ color: "var(--br-text)" }}>
-                      {paymentMode === "tip"
-                        ? `${photographerName} (${photographer?.gcash_number || settings.team_gcash_number})`
-                        : `${settings.team_gcash_name} (${settings.team_gcash_number})`}
-                    </strong>
+                  <div className="flex flex-wrap items-center gap-2 br-muted br-tabular">
+                    <span>
+                      Send <strong>{formatPeso(selectedAmount)}</strong> to{" "}
+                      <strong style={{ color: "var(--br-text)" }}>
+                        {paymentMode === "tip"
+                          ? `${photographerName} (${photographer?.gcash_number || settings.team_gcash_number})`
+                          : `${settings.team_gcash_name} (${settings.team_gcash_number})`}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetNum =
+                          paymentMode === "tip"
+                            ? photographer?.gcash_number || settings.team_gcash_number
+                            : settings.team_gcash_number;
+                        if (typeof navigator !== "undefined" && navigator.clipboard) {
+                          void navigator.clipboard.writeText(targetNum);
+                        }
+                        showToast(`Copied GCash #: ${targetNum}`);
+                      }}
+                      className="px-2 py-0.5 rounded border text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: "var(--br-bg)",
+                        borderColor: "var(--br-border)",
+                        color: "var(--br-text)"
+                      }}
+                    >
+                      Copy #
+                    </button>
                   </div>
 
                   {(paymentMode === "tip"
