@@ -28,6 +28,7 @@ export function SettingsTab() {
   });
 
   const [teamQrFile, setTeamQrFile] = useState<File | null>(null);
+  const [removeTeamQr, setRemoveTeamQr] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
 
   // Add new Race Event state
@@ -49,16 +50,17 @@ export function SettingsTab() {
         .map((n) => Number(n))
         .filter((n) => Number.isFinite(n) && n > 0);
 
-      let teamQrUrl = settings.team_gcash_qr_url;
+      let teamQrUrl: string | null = removeTeamQr ? null : settings.team_gcash_qr_url;
       const supabase = createBrowserSupabaseClient();
       if (teamQrFile) {
         if (supabase && isLiveSupabase) {
           const ext = teamQrFile.name.split(".").pop() || "jpg";
-          teamQrUrl = await uploadFileToBucket(
+          const uploadedUrl = await uploadFileToBucket(
             "race-photos",
             `qr/team-main.${ext}`,
             teamQrFile
           );
+          teamQrUrl = uploadedUrl ? `${uploadedUrl}?v=${Date.now()}` : null;
         } else {
           teamQrUrl = URL.createObjectURL(teamQrFile);
         }
@@ -93,6 +95,7 @@ export function SettingsTab() {
 
       setSettings((prev) => ({ ...prev, ...patch }));
       setTeamQrFile(null);
+      setRemoveTeamQr(false);
       showToast("App settings, pricing, and sponsor controls saved!");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save settings");
@@ -296,9 +299,52 @@ export function SettingsTab() {
                 id="set-gc-qr"
                 type="file"
                 accept="image/*"
-                onChange={(e) => setTeamQrFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  setTeamQrFile(file);
+                  if (file) setRemoveTeamQr(false);
+                }}
                 className="w-full text-xs br-muted pt-1.5"
               />
+              {!removeTeamQr && (teamQrFile || settings.team_gcash_qr_url) && (
+                <div className="mt-2 flex items-center gap-2.5">
+                  <img
+                    src={
+                      teamQrFile
+                        ? URL.createObjectURL(teamQrFile)
+                        : settings.team_gcash_qr_url || ""
+                    }
+                    alt="Saved Team GCash QR"
+                    className="w-14 h-14 rounded-lg object-contain bg-white p-1 border"
+                    style={{ borderColor: "var(--br-border)" }}
+                  />
+                  <div className="space-y-1">
+                    <div className="text-[11px] br-muted">
+                      {teamQrFile ? "New QR selected (click Save)" : "Current Saved QR"}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeamQrFile(null);
+                        setRemoveTeamQr(true);
+                      }}
+                      className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: "var(--br-surface-2)",
+                        borderColor: "var(--br-border)",
+                        color: "var(--br-text)"
+                      }}
+                    >
+                      Remove QR
+                    </button>
+                  </div>
+                </div>
+              )}
+              {removeTeamQr && (
+                <div className="mt-2 text-[11px] br-muted">
+                  QR will be removed when you click Save App Settings.
+                </div>
+              )}
             </div>
           </div>
 

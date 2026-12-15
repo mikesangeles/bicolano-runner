@@ -19,6 +19,7 @@ export function ReceiptsOrdersTab() {
 
   const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function handleViewReceipt(rowId: string, receiptPath: string | null) {
     if (!receiptPath) return;
@@ -67,6 +68,33 @@ export function ReceiptsOrdersTab() {
     showToast(`Request marked as ${status}`);
   }
 
+  async function deleteUnlockRequest(id: string) {
+    if (deletingId) return;
+    setDeletingId(id);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      if (supabase && isLiveSupabase) {
+        const { data, error } = await supabase
+          .from("unlock_requests")
+          .delete()
+          .eq("id", id)
+          .select("id");
+        if (error) throw new Error(error.message);
+        if (!data || data.length === 0) {
+          throw new Error(
+            "Delete blocked by database policy. Run 003_unlock_requests_delete_policy.sql in Supabase SQL Editor first."
+          );
+        }
+      }
+      setUnlockRequests((prev) => prev.filter((r) => r.id !== id));
+      showToast("Rejected request deleted.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to delete request");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   async function updateOrderStatus(id: string, status: MerchOrder["status"]) {
     const supabase = createBrowserSupabaseClient();
     if (supabase && isLiveSupabase) {
@@ -83,6 +111,24 @@ export function ReceiptsOrdersTab() {
       prev.map((o) => (o.id === id ? { ...o, status } : o))
     );
     showToast(`Order status updated to ${status.replace(/_/g, " ")}`);
+  }
+
+  async function deleteMerchOrder(id: string, orderRef: string) {
+    if (deletingId) return;
+    setDeletingId(id);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      if (supabase && isLiveSupabase) {
+        const { error } = await supabase.from("merch_orders").delete().eq("id", id);
+        if (error) throw new Error(error.message);
+      }
+      setOrders((prev) => prev.filter((o) => o.id !== id));
+      showToast(`Deleted cancelled order #${orderRef}.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to delete order");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   return (
@@ -146,7 +192,7 @@ export function ReceiptsOrdersTab() {
                         {formatPeso(req.amount_php)}
                       </td>
                       <td className="py-3">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
                             value={req.status}
                             onChange={(e) =>
@@ -166,6 +212,21 @@ export function ReceiptsOrdersTab() {
                             <option value="approved">Approved</option>
                             <option value="rejected">Rejected</option>
                           </select>
+                          {req.status === "rejected" && (
+                            <button
+                              type="button"
+                              disabled={deletingId === req.id}
+                              onClick={() => deleteUnlockRequest(req.id)}
+                              className="px-2.5 py-1 rounded-lg border text-xs font-semibold disabled:opacity-60"
+                              style={{
+                                backgroundColor: "var(--br-surface-2)",
+                                borderColor: "var(--br-primary)",
+                                color: "var(--br-primary)"
+                              }}
+                            >
+                              {deletingId === req.id ? "Deleting..." : "Delete"}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -234,24 +295,41 @@ export function ReceiptsOrdersTab() {
                       {formatPeso(ord.total_php)}
                     </td>
                     <td className="py-3">
-                      <select
-                        value={ord.status}
-                        onChange={(e) =>
-                          updateOrderStatus(ord.id, e.target.value as MerchOrder["status"])
-                        }
-                        className="rounded-lg border px-2 py-1 text-xs font-semibold"
-                        style={{
-                          backgroundColor: "var(--br-bg)",
-                          borderColor: "var(--br-border)",
-                          color: "var(--br-text)"
-                        }}
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="paid">Paid</option>
-                        <option value="ready_for_pickup">Ready for Pickup</option>
-                        <option value="completed">Completed</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={ord.status}
+                          onChange={(e) =>
+                            updateOrderStatus(ord.id, e.target.value as MerchOrder["status"])
+                          }
+                          className="rounded-lg border px-2 py-1 text-xs font-semibold"
+                          style={{
+                            backgroundColor: "var(--br-bg)",
+                            borderColor: "var(--br-border)",
+                            color: "var(--br-text)"
+                          }}
+                        >
+                          <option value="pending">Pending</option>
+                          <option value="paid">Paid</option>
+                          <option value="ready_for_pickup">Ready for Pickup</option>
+                          <option value="completed">Completed</option>
+                          <option value="cancelled">Cancelled</option>
+                        </select>
+                        {ord.status === "cancelled" && (
+                          <button
+                            type="button"
+                            disabled={deletingId === ord.id}
+                            onClick={() => deleteMerchOrder(ord.id, ord.order_ref)}
+                            className="px-2.5 py-1 rounded-lg border text-xs font-semibold disabled:opacity-60"
+                            style={{
+                              backgroundColor: "var(--br-surface-2)",
+                              borderColor: "var(--br-primary)",
+                              color: "var(--br-primary)"
+                            }}
+                          >
+                            {deletingId === ord.id ? "Deleting..." : "Delete"}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
