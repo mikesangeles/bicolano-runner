@@ -89,6 +89,9 @@ export function PhotoModal({
   const hasOriginalVault = Boolean(photo.original_path);
   const isBaked = photo.preview_url.includes("/storage/v1/object/");
   const eventWmLabel = event?.watermark_text || event?.name;
+  const diagonalLabel =
+    settings.brand_name.replace(/^team\s+/i, "").trim().toUpperCase() ||
+    "BICOLANO RUNNER";
 
   async function handleDownload() {
     if (!photo || downloading) return;
@@ -103,6 +106,8 @@ export function PhotoModal({
         filename,
         !isUnlocked && settings.watermark_enabled,
         {
+          withDiagonalWatermark: true,
+          diagonalText: diagonalLabel,
           eventName: eventWmLabel,
           eventLogoUrl: event?.watermark_logo_url,
           alreadyBaked: isBaked
@@ -346,21 +351,31 @@ export function PhotoModal({
                 className="w-full h-full object-cover object-top"
               />
               {!isUnlocked && settings.watermark_enabled && !isBaked && (
-                <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 bg-black/75 backdrop-blur-sm border border-white/15 max-w-[88%]">
-                  <img
-                    src="/images/mascot.jpg"
-                    alt="Bicolano Runner mascot"
-                    className="w-6 h-6 rounded object-cover shrink-0"
-                  />
-                  <div className="leading-tight text-white truncate">
-                    <div className="text-xs font-bold truncate">
-                      Bicolano Runner{eventWmLabel ? ` · ${eventWmLabel}` : ""}
-                    </div>
-                    <div className="text-xs text-zinc-200 truncate">
-                      Shot by {photographerName}
+                <>
+                  <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
+                    <span
+                      className="-rotate-[35deg] whitespace-nowrap font-extrabold tracking-widest uppercase text-white/40 text-xl sm:text-2xl"
+                      style={{ textShadow: "0 2px 6px rgba(0, 0, 0, 0.32)" }}
+                    >
+                      {diagonalLabel}
+                    </span>
+                  </div>
+                  <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 bg-black/75 backdrop-blur-sm border border-white/15 max-w-[88%]">
+                    <img
+                      src="/images/mascot.jpg"
+                      alt="Bicolano Runner mascot"
+                      className="w-6 h-6 rounded object-cover shrink-0"
+                    />
+                    <div className="leading-tight text-white truncate">
+                      <div className="text-xs font-bold truncate">
+                        Bicolano Runner{eventWmLabel ? ` · ${eventWmLabel}` : ""}
+                      </div>
+                      <div className="text-xs text-zinc-200 truncate">
+                        Shot by {photographerName}
+                      </div>
                     </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
           </div>
