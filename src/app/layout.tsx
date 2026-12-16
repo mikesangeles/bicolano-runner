@@ -30,7 +30,9 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const builderCredit = process.env.NEXT_PUBLIC_BUILDER_CREDIT || "Mike S.";
+  const builderCredit = process.env.NEXT_PUBLIC_BUILDER_CREDIT || "GEN-X RUNNING";
+  const builderUrl =
+    process.env.NEXT_PUBLIC_BUILDER_URL || "https://mikesangeles.github.io/genx-running-apps/";
 
   return (
     <html lang="en">
@@ -40,7 +42,7 @@ export default function RootLayout({
           <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-5 pb-24 sm:pb-12">
             {children}
           </main>
-          <Footer builderCredit={builderCredit} />
+          <Footer builderCredit={builderCredit} builderUrl={builderUrl} />
           <MobileNav />
           <CartDrawer />
           <Toast />

@@ -4,7 +4,13 @@ import React from "react";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 
-export function Footer({ builderCredit }: { builderCredit: string }) {
+export function Footer({
+  builderCredit,
+  builderUrl
+}: {
+  builderCredit: string;
+  builderUrl: string;
+}) {
   const { settings, isLiveSupabase } = useApp();
 
   return (
@@ -27,7 +33,15 @@ export function Footer({ builderCredit }: { builderCredit: string }) {
           <Link href="/admin" className="hover:underline font-semibold">
             Photographer Portal
           </Link>
-          <span>Built by {builderCredit}</span>
+          <a
+            href={builderUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:underline font-medium"
+          >
+            Built by {builderCredit} &middot;{" "}
+            <span style={{ color: "var(--br-orange)" }}>Get an app like this</span>
+          </a>
         </div>
       </div>
     </footer>
