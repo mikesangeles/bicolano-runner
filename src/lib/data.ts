@@ -108,7 +108,7 @@ export async function fetchAdminTransactions(): Promise<{
 }
 
 export async function uploadFileToBucket(
-  bucket: "race-photos" | "merch-assets" | "receipts",
+  bucket: "race-photos" | "merch-assets" | "receipts" | "originals",
   path: string,
   file: Blob | File
 ): Promise<string | null> {
@@ -122,7 +122,7 @@ export async function uploadFileToBucket(
   if (error) {
     throw new Error(error.message);
   }
-  if (bucket === "receipts") {
+  if (bucket === "receipts" || bucket === "originals") {
     return path;
   }
   const { data } = supabase.storage.from(bucket).getPublicUrl(path);

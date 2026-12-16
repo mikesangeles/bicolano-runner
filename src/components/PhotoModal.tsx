@@ -4,9 +4,35 @@ import React, { useState } from "react";
 import { X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { formatPeso, recordPhotoDownload, recordPhotoVote, uploadFileToBucket } from "@/lib/data";
-import { downloadWatermarkedImage } from "@/lib/image-tools";
+import { downloadWatermarkedImage, triggerDirectDownload } from "@/lib/image-tools";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { RaceEvent, RacePhoto, UnlockRequest } from "@/types/database";
+
+const STORAGE_APPROVED_REFS_KEY = "br_approved_refs_v1";
+
+function getStoredRefForPhoto(photoId: string): string | undefined {
+  try {
+    const raw = localStorage.getItem(STORAGE_APPROVED_REFS_KEY);
+    if (!raw) return undefined;
+    const map = JSON.parse(raw) as Record<string, string>;
+    return map[photoId];
+  } catch {
+    return undefined;
+  }
+}
+
+function saveStoredRefs(photoIds: string[], refCode: string) {
+  try {
+    const raw = localStorage.getItem(STORAGE_APPROVED_REFS_KEY);
+    const map: Record<string, string> = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    for (const id of photoIds) {
+      map[id] = refCode;
+    }
+    localStorage.setItem(STORAGE_APPROVED_REFS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 interface PhotoModalProps {
   photo: RacePhoto | null;
@@ -46,6 +72,11 @@ export function PhotoModal({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [downloading, setDownloading] = useState<boolean>(false);
 
+  // Clean Hi-Res Vault Download & Self-Serve GCash Ref Unlock
+  const [downloadingHiRes, setDownloadingHiRes] = useState<boolean>(false);
+  const [showRefUnlock, setShowRefUnlock] = useState<boolean>(false);
+  const [verifyRefInput, setVerifyRefInput] = useState<string>("");
+
   if (!photo) return null;
 
   const isUnlocked = unlockedPhotoIds.includes(photo.id);
@@ -54,6 +85,10 @@ export function PhotoModal({
   const photographer = photographers.find((p) => p.id === photo.photographer_id);
   const bibCount = photos.filter((p) => p.bib_numbers.includes(primaryBib)).length;
   const allowPaid = event?.allow_paid_unlocks ?? true;
+  const freeHiRes = Boolean(event?.free_hires_download);
+  const hasOriginalVault = Boolean(photo.original_path);
+  const isBaked = photo.preview_url.includes("/storage/v1/object/");
+  const eventWmLabel = event?.watermark_text || event?.name;
 
   async function handleDownload() {
     if (!photo || downloading) return;
@@ -66,7 +101,12 @@ export function PhotoModal({
         photo.preview_url,
         photographerName,
         filename,
-        !isUnlocked && settings.watermark_enabled
+        !isUnlocked && settings.watermark_enabled,
+        {
+          eventName: eventWmLabel,
+          eventLogoUrl: event?.watermark_logo_url,
+          alreadyBaked: isBaked
+        }
       );
       if (!isUnlocked) {
         setPhotos((prev) =>
@@ -87,6 +127,78 @@ export function PhotoModal({
       showToast("Download prepared. If blocked by browser, try opening in Chrome/Safari.");
     } finally {
       setDownloading(false);
+    }
+  }
+
+  async function handleCleanHiResDownload(gcashRefOverride?: string) {
+    if (!photo || downloadingHiRes) return;
+    setDownloadingHiRes(true);
+    try {
+      const effectiveRef = gcashRefOverride?.trim() || getStoredRefForPhoto(photo.id);
+
+      if (!isLiveSupabase) {
+        await downloadWatermarkedImage(
+          photo.preview_url,
+          photographerName,
+          `BicolanoRunner_Bib${primaryBib}_HiRes.jpg`,
+          false
+        );
+        markPhotoUnlocked(photo.id);
+        showToast(`Demo: Clean Hi-Res image downloaded for Bib #${primaryBib}!`);
+        return;
+      }
+
+      const supabase = createBrowserSupabaseClient();
+      const token = supabase
+        ? (await supabase.auth.getSession()).data.session?.access_token
+        : undefined;
+
+      const res = await fetch("/api/hires/download", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          photoId: photo.id,
+          gcashRef: effectiveRef
+        })
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        downloadUrl?: string;
+        filename?: string;
+        unlockedPhotoIds?: string[];
+        error?: string;
+      };
+
+      if (!res.ok || !data.ok || !data.downloadUrl) {
+        throw new Error(data.error || "Could not unlock clean Hi-Res download.");
+      }
+
+      const unlockedList =
+        Array.isArray(data.unlockedPhotoIds) && data.unlockedPhotoIds.length
+          ? data.unlockedPhotoIds
+          : [photo.id];
+      for (const id of unlockedList) {
+        markPhotoUnlocked(id);
+      }
+      if (effectiveRef) {
+        saveStoredRefs(unlockedList, effectiveRef);
+      }
+
+      await triggerDirectDownload(
+        data.downloadUrl,
+        data.filename || `BicolanoRunner_Bib${primaryBib}_HiRes.jpg`
+      );
+      setShowRefUnlock(false);
+      setVerifyRefInput("");
+      showToast(`Clean Hi-Res original ready for Bib #${primaryBib}!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to prepare Hi-Res download");
+    } finally {
+      setDownloadingHiRes(false);
     }
   }
 
@@ -176,7 +288,7 @@ export function PhotoModal({
         paymentMode === "tip"
           ? `GCash tip of ${formatPeso(selectedAmount)} sent to ${photographerName}! Salamat!`
           : isLiveSupabase
-          ? "GCash receipt submitted! Mike will verify and unlock your high-res link shortly."
+          ? "GCash receipt submitted! Once Mike approves it, enter your Ref # below to download Hi-Res."
           : "High-Res unlocked (Demo Mode)! Click Download Full-Res above."
       );
     } catch (err) {
@@ -233,16 +345,20 @@ export function PhotoModal({
                 alt={`Bib ${primaryBib}`}
                 className="w-full h-full object-cover object-top"
               />
-              {!isUnlocked && settings.watermark_enabled && (
-                <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 bg-black/75 backdrop-blur-sm border border-white/15">
+              {!isUnlocked && settings.watermark_enabled && !isBaked && (
+                <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 bg-black/75 backdrop-blur-sm border border-white/15 max-w-[88%]">
                   <img
                     src="/images/mascot.jpg"
                     alt="Bicolano Runner mascot"
-                    className="w-6 h-6 rounded object-cover"
+                    className="w-6 h-6 rounded object-cover shrink-0"
                   />
-                  <div className="leading-tight text-white">
-                    <div className="text-xs font-bold">Bicolano Runner</div>
-                    <div className="text-xs text-zinc-200">Shot by {photographerName}</div>
+                  <div className="leading-tight text-white truncate">
+                    <div className="text-xs font-bold truncate">
+                      Bicolano Runner{eventWmLabel ? ` · ${eventWmLabel}` : ""}
+                    </div>
+                    <div className="text-xs text-zinc-200 truncate">
+                      Shot by {photographerName}
+                    </div>
                   </div>
                 </div>
               )}
@@ -252,19 +368,49 @@ export function PhotoModal({
           {/* Actions & Hybrid GCash Panel */}
           <div className="sm:col-span-6 space-y-4">
             <div className="space-y-2.5">
-              <button
-                type="button"
-                disabled={downloading}
-                onClick={handleDownload}
-                className="w-full py-2.5 px-4 rounded-xl text-sm font-bold br-btn-primary disabled:opacity-60"
-                style={isUnlocked ? { backgroundColor: "var(--br-green)" } : undefined}
-              >
-                {downloading
-                  ? "Preparing JPEG..."
-                  : isUnlocked
-                  ? "Download Full-Res Original"
-                  : "Free Download (Watermarked)"}
-              </button>
+              {isUnlocked && hasOriginalVault ? (
+                <button
+                  type="button"
+                  disabled={downloadingHiRes}
+                  onClick={() => handleCleanHiResDownload()}
+                  className="w-full py-2.5 px-4 rounded-xl text-sm font-bold text-white disabled:opacity-60"
+                  style={{ backgroundColor: "var(--br-green)" }}
+                >
+                  {downloadingHiRes
+                    ? "Preparing Clean Hi-Res..."
+                    : "Download Full-Res Original (No Watermark)"}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={handleDownload}
+                    className="w-full py-2.5 px-4 rounded-xl text-sm font-bold br-btn-primary disabled:opacity-60"
+                    style={isUnlocked ? { backgroundColor: "var(--br-green)" } : undefined}
+                  >
+                    {downloading
+                      ? "Preparing JPEG..."
+                      : isUnlocked
+                      ? "Download Full-Res Original"
+                      : "Free Download (Watermarked)"}
+                  </button>
+
+                  {hasOriginalVault && freeHiRes && (
+                    <button
+                      type="button"
+                      disabled={downloadingHiRes}
+                      onClick={() => handleCleanHiResDownload()}
+                      className="w-full py-2.5 px-4 rounded-xl text-sm font-bold text-white disabled:opacity-60"
+                      style={{ backgroundColor: "var(--br-green)" }}
+                    >
+                      {downloadingHiRes
+                        ? "Preparing Clean Hi-Res..."
+                        : "Download Clean Hi-Res (No Watermark · Free)"}
+                    </button>
+                  )}
+                </>
+              )}
 
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -328,7 +474,7 @@ export function PhotoModal({
                 ))}
               </div>
 
-              {allowPaid && !isUnlocked && (
+              {allowPaid && !isUnlocked && !freeHiRes && (
                 <div className="space-y-2 pt-1">
                   <button
                     type="button"
@@ -349,6 +495,47 @@ export function PhotoModal({
                   >
                     Unlock All {bibCount} Bib #{primaryBib} Photos ({formatPeso(settings.bundle_price)} Bundle)
                   </button>
+
+                  {hasOriginalVault && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowRefUnlock((v) => !v)}
+                        className="text-xs font-semibold hover:underline"
+                        style={{ color: "var(--br-orange)" }}
+                      >
+                        {showRefUnlock
+                          ? "Hide Ref # verification"
+                          : "Already paid? Enter GCash Ref # to Download Hi-Res"}
+                      </button>
+
+                      {showRefUnlock && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={verifyRefInput}
+                            onChange={(e) => setVerifyRefInput(e.target.value)}
+                            placeholder="Approved GCash Ref #"
+                            className="flex-1 rounded-lg border px-2.5 py-1.5 text-xs"
+                            style={{
+                              backgroundColor: "var(--br-card)",
+                              borderColor: "var(--br-border)",
+                              color: "var(--br-text)"
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={downloadingHiRes || !verifyRefInput.trim()}
+                            onClick={() => handleCleanHiResDownload(verifyRefInput)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold text-white disabled:opacity-60"
+                            style={{ backgroundColor: "var(--br-green)" }}
+                          >
+                            {downloadingHiRes ? "Checking..." : "Verify & Download"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -6,13 +6,14 @@ import { fetchAdminTransactions } from "@/lib/data";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
 import { ManagePhotosTab } from "@/components/admin/ManagePhotosTab";
+import { EventsTab } from "@/components/admin/EventsTab";
 import { ReceiptsOrdersTab } from "@/components/admin/ReceiptsOrdersTab";
 import { MerchManagerTab } from "@/components/admin/MerchManagerTab";
 import { TeamCrewTab } from "@/components/admin/TeamCrewTab";
 import { SettingsTab } from "@/components/admin/SettingsTab";
 import type { Photographer } from "@/types/database";
 
-type AdminTab = "upload" | "photos" | "receipts" | "merch" | "team" | "settings";
+type AdminTab = "upload" | "photos" | "events" | "receipts" | "merch" | "team" | "settings";
 
 export function AdminPortal() {
   const {
@@ -260,6 +261,7 @@ export function AdminPortal() {
           ? `Manage Photos & Bibs (${untaggedCount} untagged)`
           : "Manage Photos & Bibs"
     },
+    { id: "events", label: "Events & Posters", superOnly: true },
     { id: "receipts", label: "Receipts & Orders", superOnly: true },
     { id: "merch", label: "Merch Manager", superOnly: true },
     { id: "team", label: isSuperAdmin ? "Team & Photographers" : "My Profile & GCash" },
@@ -471,6 +473,7 @@ export function AdminPortal() {
 
       {safeActiveTab === "upload" && <BulkUploadTab currentCrew={currentCrew} />}
       {safeActiveTab === "photos" && <ManagePhotosTab currentCrew={currentCrew} />}
+      {safeActiveTab === "events" && isSuperAdmin && <EventsTab />}
       {safeActiveTab === "receipts" && isSuperAdmin && <ReceiptsOrdersTab />}
       {safeActiveTab === "merch" && isSuperAdmin && <MerchManagerTab />}
       {safeActiveTab === "team" && <TeamCrewTab currentCrew={currentCrew} />}

@@ -48,6 +48,10 @@ export interface RaceEvent {
   distances: string;
   status: EventStatus;
   co_sponsor_logo_url: string | null;
+  poster_url?: string | null;
+  watermark_text?: string | null;
+  watermark_logo_url?: string | null;
+  free_hires_download?: boolean;
   allow_paid_unlocks: boolean;
   rsvp_count: number;
   created_at?: string;
@@ -62,6 +66,7 @@ export interface RacePhoto {
   shot_time: string;
   preview_url: string;
   original_path: string | null;
+  face_descriptors?: number[][];
   votes: number;
   free_downloads: number;
   created_at?: string;

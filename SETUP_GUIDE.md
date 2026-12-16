@@ -7,7 +7,7 @@ Follow this 10-minute checklist to deploy the live public app with **₱0 out of
 ## Step 1: Create Your Free Supabase Backend (5 Minutes)
 
 1. Go to [supabase.com](https://supabase.com), create a free account (ideally under Mike's email or shared team email), and click **New Project** (e.g., `bicolano-runner`, Singapore region for lowest latency in the Philippines).
-2. Open **SQL Editor → New Query**, paste the contents of `supabase/migrations/001_initial_schema.sql`, and click **Run**.
+2. Open **SQL Editor → New Query**, paste the contents of `supabase/migrations/001_initial_schema.sql` (and run `002_grants_and_storage_fix.sql`, `003_unlock_requests_delete_policy.sql`, and `004_jenneth_features.sql`), and click **Run**.
 3. Open a second **New Query**, edit Mike, Jenneth, and Rafa's real email addresses inside `supabase/seed.sql`, paste it in, and click **Run**.
 4. Create Mike's login account:
    - Go to **Authentication → Users → Add User → Create new user**.
@@ -29,7 +29,8 @@ Follow this 10-minute checklist to deploy the live public app with **₱0 out of
    - `NEXT_PUBLIC_SITE_URL` (set to your Vercel URL, e.g., `https://bicolano-runner.vercel.app`)
    - `NEXT_PUBLIC_STORAGE_BUCKET` = `race-photos`
    - `NEXT_PUBLIC_BUILDER_CREDIT` = `Mike S.` *(your portfolio footer credit)*
-   - `SUPABASE_SERVICE_ROLE_KEY` *(optional, server-only — copy the **Secret key** / `service_role` key from Supabase **Project Settings → API Keys**; lets Mike create crew logins and reset passwords directly inside `/admin → Team & Photographers` without opening Supabase)*
+   - `SUPABASE_SERVICE_ROLE_KEY` *(optional, server-only — copy the legacy `service_role` key from Supabase **Project Settings → API Keys**; lets Mike manage crew logins inside `/admin` and serves signed clean Hi-Res downloads)*
+   - `GEMINI_API_KEY` *(optional, server-only — get a free key from [Google AI Studio](https://aistudio.google.com) for Gemini Flash Vision bib recognition; falls back automatically to ₱0 browser OCR if unset)*
 4. Click **Deploy**. Your PWA will be live with free SSL in ~60 seconds!
 
 ---

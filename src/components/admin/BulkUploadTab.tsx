@@ -3,7 +3,12 @@
 import React, { useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { uploadFileToBucket } from "@/lib/data";
-import { detectBibNumbersBrowser, generateWatermarkedBlob } from "@/lib/image-tools";
+import { extractFaceDescriptors } from "@/lib/face-recognition";
+import {
+  detectBibNumbersSmart,
+  generateCleanHiResBlob,
+  generateWatermarkedBlob
+} from "@/lib/image-tools";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { Photographer, RacePhoto } from "@/types/database";
 
@@ -13,6 +18,9 @@ interface StagedItem {
   previewSrc: string;
   bibsText: string;
   ocrStatus: "pending" | "scanning" | "done";
+  ocrEngine?: "gemini" | "browser";
+  faceDescriptors: number[][];
+  faceStatus: "pending" | "scanning" | "done";
 }
 
 export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
@@ -35,9 +43,17 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   const [kmMarker, setKmMarker] = useState<string>("Finish Line");
   const [shotTime, setShotTime] = useState<string>("06:30 AM");
   const [runOcr, setRunOcr] = useState<boolean>(true);
+  const [runFaceIndex, setRunFaceIndex] = useState<boolean>(true);
+  const [saveCleanHiRes, setSaveCleanHiRes] = useState<boolean>(true);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [publishing, setPublishing] = useState<boolean>(false);
 
+  const effectiveEventId =
+    selectedEventId && publishedOrUpcoming.some((e) => e.id === selectedEventId)
+      ? selectedEventId
+      : publishedOrUpcoming[0]?.id ?? "";
+
+  const effectiveEvent = publishedOrUpcoming.find((e) => e.id === effectiveEventId);
   const effectivePgId = isSuperAdmin ? selectedPgId : currentCrew.id;
   const effectivePg =
     photographers.find((p) => p.id === effectivePgId) ?? currentCrew;
@@ -51,22 +67,40 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
       file,
       previewSrc: URL.createObjectURL(file),
       bibsText: "",
-      ocrStatus: runOcr ? "scanning" : "done"
+      ocrStatus: runOcr ? "scanning" : "done",
+      faceDescriptors: [],
+      faceStatus: runFaceIndex ? "scanning" : "done"
     }));
 
     setStaged((prev) => [...prev, ...initial]);
     e.target.value = "";
 
-    if (runOcr) {
+    const supabase = createBrowserSupabaseClient();
+    const sessionToken = supabase
+      ? (await supabase.auth.getSession()).data.session?.access_token ?? null
+      : null;
+
+    if (runOcr || runFaceIndex) {
       for (const item of initial) {
-        const detected = await detectBibNumbersBrowser(item.file);
+        const [ocrResult, facesResult] = await Promise.all([
+          runOcr
+            ? detectBibNumbersSmart(item.file, sessionToken)
+            : Promise.resolve(null),
+          runFaceIndex
+            ? extractFaceDescriptors(item.file)
+            : Promise.resolve(null)
+        ]);
+
         setStaged((prev) =>
           prev.map((row) =>
             row.id === item.id
               ? {
                   ...row,
-                  bibsText: detected.join(", "),
-                  ocrStatus: "done"
+                  bibsText: ocrResult ? ocrResult.bibs.join(", ") : row.bibsText,
+                  ocrEngine: ocrResult?.engine,
+                  ocrStatus: "done",
+                  faceDescriptors: facesResult ?? row.faceDescriptors,
+                  faceStatus: "done"
                 }
               : row
           )
@@ -84,24 +118,34 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   async function rescanStagedBib(id: string) {
     const target = staged.find((row) => row.id === id);
     if (!target) return;
+
     setStaged((prev) =>
       prev.map((row) => (row.id === id ? { ...row, ocrStatus: "scanning" } : row))
     );
-    const detected = await detectBibNumbersBrowser(target.file);
+
+    const supabase = createBrowserSupabaseClient();
+    const sessionToken = supabase
+      ? (await supabase.auth.getSession()).data.session?.access_token ?? null
+      : null;
+
+    const detected = await detectBibNumbersSmart(target.file, sessionToken);
     setStaged((prev) =>
       prev.map((row) =>
         row.id === id
           ? {
               ...row,
-              bibsText: detected.length ? detected.join(", ") : row.bibsText,
+              bibsText: detected.bibs.length ? detected.bibs.join(", ") : row.bibsText,
+              ocrEngine: detected.engine,
               ocrStatus: "done"
             }
           : row
       )
     );
     showToast(
-      detected.length
-        ? `Detected bib(s): #${detected.join(", #")}`
+      detected.bibs.length
+        ? `Detected bib(s)${
+            detected.engine === "gemini" ? " via AI" : ""
+          }: #${detected.bibs.join(", #")}`
         : "No bib detected — enter manually"
     );
   }
@@ -111,12 +155,14 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   }
 
   async function handlePublishBatch() {
-    if (!staged.length || !selectedEventId || publishing) return;
+    if (!staged.length || !effectiveEventId || publishing) return;
     setPublishing(true);
 
     try {
       const supabase = createBrowserSupabaseClient();
       const createdRows: RacePhoto[] = [];
+      const eventWmText = effectiveEvent?.watermark_text || effectiveEvent?.name;
+      const eventWmLogo = effectiveEvent?.watermark_logo_url ?? null;
 
       for (const item of staged) {
         const bibs = item.bibsText
@@ -129,30 +175,46 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
           effectivePg.name,
           {
             withWatermark: settings.watermark_enabled,
+            eventName: eventWmText,
+            eventLogoUrl: eventWmLogo,
             maxWidth: 1400,
             quality: 0.86
           }
         );
 
+        const safeName = `${Date.now()}_${item.file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
         let previewUrl = URL.createObjectURL(watermarkedBlob);
+        let originalPath: string | null = saveCleanHiRes ? `local-hires/${safeName}` : null;
+
         if (supabase && isLiveSupabase) {
-          const storagePath = `events/${selectedEventId}/${effectivePg.id}/${Date.now()}_${item.file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+          const previewPath = `events/${effectiveEventId}/${effectivePg.id}/${safeName}`;
           const uploadedUrl = await uploadFileToBucket(
             "race-photos",
-            storagePath,
+            previewPath,
             watermarkedBlob
           );
           if (uploadedUrl) previewUrl = uploadedUrl;
+
+          originalPath = null;
+          if (saveCleanHiRes) {
+            const cleanBlob = await generateCleanHiResBlob(item.file);
+            originalPath = await uploadFileToBucket(
+              "originals",
+              previewPath,
+              cleanBlob
+            );
+          }
         }
 
         const payload = {
-          event_id: selectedEventId,
+          event_id: effectiveEventId,
           photographer_id: effectivePg.id,
           bib_numbers: bibs,
           km_marker: kmMarker.trim() || "Finish Line",
           shot_time: shotTime.trim() || "06:30 AM",
           preview_url: previewUrl,
-          original_path: null,
+          original_path: originalPath,
+          face_descriptors: item.faceDescriptors,
           votes: 0,
           free_downloads: 0
         };
@@ -187,9 +249,11 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   return (
     <div className="rounded-2xl border p-5 space-y-5 br-surface-flat">
       <div>
-        <h2 className="text-base font-bold">Bulk Race Upload + Auto-Watermark + Free Browser Bib OCR</h2>
+        <h2 className="text-base font-bold">
+          Bulk Race Upload + Event Watermark + Bib &amp; Face AI
+        </h2>
         <p className="text-sm br-muted mt-0.5">
-          Photos are watermarked in your browser and scanned with free client-side OCR before upload—zero cloud OCR fees.
+          Watermarked previews are stamped with the event name/logo, faces are indexed privately in your browser, and clean Hi-Res originals are stored safely in the private vault.
         </p>
       </div>
 
@@ -200,7 +264,7 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
           </label>
           <select
             id="up-event"
-            value={selectedEventId}
+            value={effectiveEventId}
             onChange={(e) => setSelectedEventId(e.target.value)}
             className="w-full rounded-xl border px-3 py-2 text-sm"
             style={{
@@ -215,6 +279,13 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
               </option>
             ))}
           </select>
+          {effectiveEvent && (
+            <div className="text-[11px] br-muted mt-1 truncate">
+              WM: {effectiveEvent.watermark_text || effectiveEvent.name}
+              {effectiveEvent.watermark_logo_url ? " + Logo" : ""}
+              {effectiveEvent.free_hires_download ? " · Free Hi-Res On" : ""}
+            </div>
+          )}
         </div>
 
         <div>
@@ -280,15 +351,37 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
         </div>
       </div>
 
-      <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-        <input
-          type="checkbox"
-          checked={runOcr}
-          onChange={(e) => setRunOcr(e.target.checked)}
-          className="accent-[#D1161B]"
-        />
-        <span>Run automatic AI Bib-Number OCR on selected photos (₱0 browser scan)</span>
-      </label>
+      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 sm:gap-5">
+        <label className="inline-flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={runOcr}
+            onChange={(e) => setRunOcr(e.target.checked)}
+            className="accent-[#D1161B]"
+          />
+          <span>Auto-detect Bib Numbers (Gemini AI / ₱0 browser OCR)</span>
+        </label>
+
+        <label className="inline-flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={runFaceIndex}
+            onChange={(e) => setRunFaceIndex(e.target.checked)}
+            className="accent-[#D1161B]"
+          />
+          <span>Index runner faces for Selfie Search (₱0 browser AI)</span>
+        </label>
+
+        <label className="inline-flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={saveCleanHiRes}
+            onChange={(e) => setSaveCleanHiRes(e.target.checked)}
+            className="accent-[#D1161B]"
+          />
+          <span>Save clean Hi-Res original (no watermark) in private vault</span>
+        </label>
+      </div>
 
       <div
         className="rounded-2xl border-2 border-dashed p-6 text-center space-y-3"
@@ -299,11 +392,9 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
       >
         <div className="text-sm font-bold">Select Lightroom JPEG exports to process</div>
         <p className="text-xs br-muted">
-          Corner watermark ({settings.watermark_enabled ? "Enabled" : "Disabled"}) and bib tags can be reviewed before publishing.
+          Event watermark ({settings.watermark_enabled ? "Enabled" : "Disabled"}), face index, and bib tags can be reviewed before publishing.
         </p>
-        <label
-          className="inline-block px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer br-btn-primary"
-        >
+        <label className="inline-block px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer br-btn-primary">
           Choose Race Photos
           <input
             type="file"
@@ -348,14 +439,33 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
                       className="w-full h-full object-cover object-top"
                     />
                   </div>
-                  <div className="text-xs font-semibold truncate">{item.file.name}</div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold truncate">{item.file.name}</span>
+                    <span
+                      className="shrink-0 font-semibold"
+                      style={{
+                        color:
+                          item.faceStatus === "scanning"
+                            ? "var(--br-orange)"
+                            : item.faceDescriptors.length > 0
+                            ? "var(--br-green-text)"
+                            : "var(--br-muted)"
+                      }}
+                    >
+                      {item.faceStatus === "scanning"
+                        ? "Indexing faces..."
+                        : `${item.faceDescriptors.length} face(s)`}
+                    </span>
+                  </div>
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <label className="text-xs br-muted">
                         {item.ocrStatus === "scanning"
-                          ? "Scanning torso OCR..."
+                          ? "Scanning bib..."
                           : hasBib
-                          ? "Found bib(s)"
+                          ? item.ocrEngine === "gemini"
+                            ? "Found bib(s) via AI"
+                            : "Found bib(s)"
                           : "No bib detected — enter manually"}
                       </label>
                       <button

@@ -4,10 +4,9 @@ import React, { useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { uploadFileToBucket } from "@/lib/data";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
-import type { EventStatus, RaceEvent } from "@/types/database";
 
 export function SettingsTab() {
-  const { settings, setSettings, events, setEvents, isLiveSupabase, showToast } = useApp();
+  const { settings, setSettings, isLiveSupabase, showToast } = useApp();
 
   const [form, setForm] = useState({
     brand_name: settings.brand_name,
@@ -30,14 +29,6 @@ export function SettingsTab() {
   const [teamQrFile, setTeamQrFile] = useState<File | null>(null);
   const [removeTeamQr, setRemoveTeamQr] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
-
-  // Add new Race Event state
-  const [evName, setEvName] = useState<string>("");
-  const [evDate, setEvDate] = useState<string>("2027-04-12");
-  const [evLocation, setEvLocation] = useState<string>("");
-  const [evDistances, setEvDistances] = useState<string>("5K / 10K / 21K");
-  const [evStatus, setEvStatus] = useState<EventStatus>("published");
-  const [creatingEvent, setCreatingEvent] = useState<boolean>(false);
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -102,69 +93,6 @@ export function SettingsTab() {
     } finally {
       setSavingSettings(false);
     }
-  }
-
-  async function handleCreateEvent(e: React.FormEvent) {
-    e.preventDefault();
-    if (!evName.trim() || creatingEvent) return;
-    setCreatingEvent(true);
-
-    try {
-      const slug = `${evName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "")}-${Date.now().toString().slice(-4)}`;
-
-      const payload: Omit<RaceEvent, "id" | "created_at"> = {
-        slug,
-        name: evName.trim(),
-        event_date: evDate,
-        location: evLocation.trim() || "Bicol Region",
-        distances: evDistances.trim() || "5K / 10K",
-        status: evStatus,
-        co_sponsor_logo_url: null,
-        allow_paid_unlocks: true,
-        rsvp_count: 0
-      };
-
-      let saved: RaceEvent = {
-        ...payload,
-        id: `local-ev-${Date.now()}`
-      };
-
-      const supabase = createBrowserSupabaseClient();
-      if (supabase && isLiveSupabase) {
-        const { data, error } = await supabase
-          .from("events")
-          .insert(payload)
-          .select("*")
-          .single();
-        if (error) throw new Error(error.message);
-        if (data) saved = data as RaceEvent;
-      }
-
-      setEvents((prev) => [saved, ...prev]);
-      setEvName("");
-      setEvLocation("");
-      showToast(`Created race event "${saved.name}"!`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to create event");
-    } finally {
-      setCreatingEvent(false);
-    }
-  }
-
-  async function updateEventRow(id: string, patch: Partial<RaceEvent>, msg?: string) {
-    const supabase = createBrowserSupabaseClient();
-    if (supabase && isLiveSupabase) {
-      const { error } = await supabase.from("events").update(patch).eq("id", id);
-      if (error) {
-        showToast(error.message);
-        return;
-      }
-    }
-    setEvents((prev) => prev.map((ev) => (ev.id === id ? { ...ev, ...patch } : ev)));
-    if (msg) showToast(msg);
   }
 
   return (
@@ -506,129 +434,6 @@ export function SettingsTab() {
           {savingSettings ? "Saving..." : "Save App Settings"}
         </button>
       </form>
-
-      {/* Race Events & Per-Event Co-Sponsor Controls */}
-      <div className="rounded-2xl border p-5 space-y-4 br-surface-flat">
-        <div>
-          <h2 className="text-base font-bold">Race Events &amp; Co-Sponsor Strips</h2>
-          <p className="text-sm br-muted mt-0.5">
-            Create upcoming races or published galleries, and toggle paid High-Res unlocks per event.
-          </p>
-        </div>
-
-        <form onSubmit={handleCreateEvent} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-          <input
-            type="text"
-            required
-            value={evName}
-            onChange={(e) => setEvName(e.target.value)}
-            placeholder="Event Name"
-            className="sm:col-span-2 rounded-xl border px-3 py-2 text-sm"
-            style={{
-              backgroundColor: "var(--br-bg)",
-              borderColor: "var(--br-border)",
-              color: "var(--br-text)"
-            }}
-          />
-          <input
-            type="date"
-            value={evDate}
-            onChange={(e) => setEvDate(e.target.value)}
-            className="rounded-xl border px-3 py-2 text-sm"
-            style={{
-              backgroundColor: "var(--br-bg)",
-              borderColor: "var(--br-border)",
-              color: "var(--br-text)"
-            }}
-          />
-          <input
-            type="text"
-            value={evLocation}
-            onChange={(e) => setEvLocation(e.target.value)}
-            placeholder="Location"
-            className="rounded-xl border px-3 py-2 text-sm"
-            style={{
-              backgroundColor: "var(--br-bg)",
-              borderColor: "var(--br-border)",
-              color: "var(--br-text)"
-            }}
-          />
-          <button
-            type="submit"
-            disabled={creatingEvent}
-            className="rounded-xl px-4 py-2 text-sm font-bold br-btn-primary disabled:opacity-60"
-          >
-            {creatingEvent ? "Adding..." : "+ Add Event"}
-          </button>
-        </form>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b br-muted" style={{ borderColor: "var(--br-border)" }}>
-                <th className="py-2 pr-4 font-semibold">Event</th>
-                <th className="py-2 pr-4 font-semibold">Date</th>
-                <th className="py-2 pr-4 font-semibold">Status</th>
-                <th className="py-2 font-semibold">Paid High-Res</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ borderColor: "var(--br-border)" }}>
-              {events.map((ev) => (
-                <tr key={ev.id}>
-                  <td className="py-2.5 pr-4">
-                    <div className="font-semibold">{ev.name}</div>
-                    <div className="text-xs br-muted">{ev.location}</div>
-                  </td>
-                  <td className="py-2.5 pr-4 text-xs br-tabular">{ev.event_date}</td>
-                  <td className="py-2.5 pr-4">
-                    <select
-                      value={ev.status}
-                      onChange={(e) =>
-                        updateEventRow(
-                          ev.id,
-                          { status: e.target.value as EventStatus },
-                          `Updated ${ev.name} status`
-                        )
-                      }
-                      className="rounded-lg border px-2 py-1 text-xs font-semibold"
-                      style={{
-                        backgroundColor: "var(--br-bg)",
-                        borderColor: "var(--br-border)",
-                        color: "var(--br-text)"
-                      }}
-                    >
-                      <option value="published">Published</option>
-                      <option value="upcoming">Upcoming</option>
-                      <option value="archived">Archived</option>
-                    </select>
-                  </td>
-                  <td className="py-2.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateEventRow(
-                          ev.id,
-                          { allow_paid_unlocks: !ev.allow_paid_unlocks },
-                          `Paid unlocks ${!ev.allow_paid_unlocks ? "enabled" : "disabled"} for ${ev.name}`
-                        )
-                      }
-                      className="px-3 py-1 rounded-lg text-xs font-semibold"
-                      style={{
-                        backgroundColor: ev.allow_paid_unlocks
-                          ? "var(--br-green)"
-                          : "var(--br-surface-2)",
-                        color: ev.allow_paid_unlocks ? "#FFFFFF" : "var(--br-muted)"
-                      }}
-                    >
-                      {ev.allow_paid_unlocks ? "On" : "Free Only"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }
