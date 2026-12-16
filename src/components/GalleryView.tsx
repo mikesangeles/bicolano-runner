@@ -526,6 +526,9 @@ export function GalleryView() {
             const isBaked = p.preview_url.includes("/storage/v1/object/");
             const evWmLabel = ev?.watermark_text || ev?.name;
             const matchSimilarity = similarityById.get(p.id);
+            const diagonalLabel =
+              settings.brand_name.replace(/^team\s+/i, "").trim().toUpperCase() ||
+              "BICOLANO RUNNER";
 
             return (
               <article
@@ -548,19 +551,29 @@ export function GalleryView() {
                     </span>
                   )}
                   {!unlocked && settings.watermark_enabled && !isBaked && (
-                    <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 rounded-lg px-2 py-1 bg-black/75 backdrop-blur-sm border border-white/15 max-w-[85%]">
-                      <img
-                        src="/images/mascot.jpg"
-                        alt="Bicolano Runner mascot"
-                        className="w-5 h-5 rounded object-cover shrink-0"
-                      />
-                      <div className="text-[11px] leading-tight text-white truncate">
-                        <div className="font-bold truncate">
-                          Bicolano Runner{evWmLabel ? ` · ${evWmLabel}` : ""}
-                        </div>
-                        <div className="text-zinc-200 truncate">Shot by {pgName}</div>
+                    <>
+                      <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
+                        <span
+                          className="-rotate-[35deg] whitespace-nowrap font-extrabold tracking-widest uppercase text-white/40 text-lg sm:text-xl md:text-2xl"
+                          style={{ textShadow: "0 2px 6px rgba(0, 0, 0, 0.32)" }}
+                        >
+                          {diagonalLabel}
+                        </span>
                       </div>
-                    </div>
+                      <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 rounded-lg px-2 py-1 bg-black/75 backdrop-blur-sm border border-white/15 max-w-[85%]">
+                        <img
+                          src="/images/mascot.jpg"
+                          alt="Bicolano Runner mascot"
+                          className="w-5 h-5 rounded object-cover shrink-0"
+                        />
+                        <div className="text-[11px] leading-tight text-white truncate">
+                          <div className="font-bold truncate">
+                            Bicolano Runner{evWmLabel ? ` · ${evWmLabel}` : ""}
+                          </div>
+                          <div className="text-zinc-200 truncate">Shot by {pgName}</div>
+                        </div>
+                      </div>
+                    </>
                   )}
                 </div>
                 <div className="p-3.5 space-y-1">

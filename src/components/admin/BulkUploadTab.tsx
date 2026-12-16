@@ -45,8 +45,13 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   const [runOcr, setRunOcr] = useState<boolean>(true);
   const [runFaceIndex, setRunFaceIndex] = useState<boolean>(true);
   const [saveCleanHiRes, setSaveCleanHiRes] = useState<boolean>(true);
+  const [includeDiagonalWm, setIncludeDiagonalWm] = useState<boolean>(true);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [publishing, setPublishing] = useState<boolean>(false);
+
+  const diagonalLabel =
+    settings.brand_name.replace(/^team\s+/i, "").trim().toUpperCase() ||
+    "BICOLANO RUNNER";
 
   const effectiveEventId =
     selectedEventId && publishedOrUpcoming.some((e) => e.id === selectedEventId)
@@ -175,6 +180,8 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
           effectivePg.name,
           {
             withWatermark: settings.watermark_enabled,
+            withDiagonalWatermark: settings.watermark_enabled && includeDiagonalWm,
+            diagonalText: diagonalLabel,
             eventName: eventWmText,
             eventLogoUrl: eventWmLogo,
             maxWidth: 1400,
@@ -381,6 +388,18 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
           />
           <span>Save clean Hi-Res original (no watermark) in private vault</span>
         </label>
+
+        {settings.watermark_enabled && (
+          <label className="inline-flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeDiagonalWm}
+              onChange={(e) => setIncludeDiagonalWm(e.target.checked)}
+              className="accent-[#D1161B]"
+            />
+            <span>Stamp diagonal &ldquo;{diagonalLabel}&rdquo; watermark across photo</span>
+          </label>
+        )}
       </div>
 
       <div

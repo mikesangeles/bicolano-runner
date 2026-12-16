@@ -18,6 +18,8 @@ export async function generateWatermarkedBlob(
   photographerName: string,
   options?: {
     withWatermark?: boolean;
+    withDiagonalWatermark?: boolean;
+    diagonalText?: string | null;
     mascotUrl?: string;
     eventName?: string;
     eventLogoUrl?: string | null;
@@ -26,6 +28,10 @@ export async function generateWatermarkedBlob(
   }
 ): Promise<Blob> {
   const withWatermark = options?.withWatermark ?? true;
+  const withDiagonalWatermark = options?.withDiagonalWatermark ?? true;
+  const diagText =
+    (options?.diagonalText ?? "BICOLANO RUNNER").trim().toUpperCase() ||
+    "BICOLANO RUNNER";
   const mascotUrl = options?.mascotUrl ?? "/images/mascot.jpg";
   const rawEvent = (options?.eventName ?? "").trim();
   const eventLabel = rawEvent.length > 34 ? `${rawEvent.slice(0, 33)}…` : rawEvent;
@@ -56,6 +62,32 @@ export async function generateWatermarkedBlob(
     ctx.drawImage(img, 0, 0, width, height);
 
     if (withWatermark) {
+      if (withDiagonalWatermark) {
+        ctx.save();
+        const rad = (-35 * Math.PI) / 180;
+        ctx.translate(width / 2, height / 2);
+        ctx.rotate(rad);
+
+        const maxLByWidth = (width * 0.92) / Math.cos(Math.abs(rad));
+        const maxLByHeight = (height * 0.72) / Math.sin(Math.abs(rad));
+        const targetLen = Math.min(maxLByWidth, maxLByHeight);
+
+        ctx.font = '800 100px system-ui, -apple-system, "Segoe UI", sans-serif';
+        const measured = Math.max(1, ctx.measureText(diagText).width);
+        const diagFontSize = Math.max(18, Math.round((targetLen / measured) * 100));
+
+        ctx.font = `800 ${diagFontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.shadowColor = "rgba(0, 0, 0, 0.28)";
+        ctx.shadowBlur = Math.max(4, Math.round(width * 0.008));
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = Math.max(1, Math.round(width * 0.002));
+        ctx.fillStyle = "rgba(255, 255, 255, 0.38)";
+        ctx.fillText(diagText, 0, 0);
+        ctx.restore();
+      }
+
       const pad = Math.round(width * 0.03);
       const boxH = eventLabel
         ? Math.max(58, Math.round(width * 0.112))
@@ -203,6 +235,8 @@ export async function downloadWatermarkedImage(
   filename: string,
   withWatermark: boolean,
   options?: {
+    withDiagonalWatermark?: boolean;
+    diagonalText?: string | null;
     eventName?: string;
     eventLogoUrl?: string | null;
     alreadyBaked?: boolean;
@@ -224,6 +258,8 @@ export async function downloadWatermarkedImage(
   } else {
     blob = await generateWatermarkedBlob(srcUrl, photographerName, {
       withWatermark,
+      withDiagonalWatermark: options?.withDiagonalWatermark,
+      diagonalText: options?.diagonalText,
       eventName: options?.eventName,
       eventLogoUrl: options?.eventLogoUrl,
       maxWidth: 1800,
