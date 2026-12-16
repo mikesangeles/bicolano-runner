@@ -11,8 +11,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Generates a JPEG Blob with the optional subtle Bicolano Runner corner mascot watermark.
- * Used both when runners click Free Download and when photographers upload bulk photos.
+ * Generates a JPEG Blob with optional Bicolano Runner mascot, event name/logo watermark, and photographer credit.
  */
 export async function generateWatermarkedBlob(
   fileOrUrl: File | string,
@@ -20,12 +19,17 @@ export async function generateWatermarkedBlob(
   options?: {
     withWatermark?: boolean;
     mascotUrl?: string;
+    eventName?: string;
+    eventLogoUrl?: string | null;
     maxWidth?: number;
     quality?: number;
   }
 ): Promise<Blob> {
   const withWatermark = options?.withWatermark ?? true;
   const mascotUrl = options?.mascotUrl ?? "/images/mascot.jpg";
+  const rawEvent = (options?.eventName ?? "").trim();
+  const eventLabel = rawEvent.length > 34 ? `${rawEvent.slice(0, 33)}…` : rawEvent;
+  const eventLogoUrl = options?.eventLogoUrl ?? null;
   const maxWidth = options?.maxWidth ?? 1400;
   const quality = options?.quality ?? 0.9;
 
@@ -52,24 +56,30 @@ export async function generateWatermarkedBlob(
     ctx.drawImage(img, 0, 0, width, height);
 
     if (withWatermark) {
+      const pad = Math.round(width * 0.03);
+      const boxH = eventLabel
+        ? Math.max(58, Math.round(width * 0.112))
+        : Math.max(44, Math.round(width * 0.088));
+
       try {
         const mascot = await loadImage(mascotUrl);
-        const pad = Math.round(width * 0.03);
-        const boxH = Math.max(44, Math.round(width * 0.088));
-        const fontSize1 = Math.max(13, Math.round(width * 0.023));
-        const fontSize2 = Math.max(11, Math.round(width * 0.018));
+        const fontSize1 = Math.max(12, Math.round(width * 0.022));
+        const fontSizeEv = Math.max(11, Math.round(width * 0.019));
+        const fontSize2 = Math.max(10, Math.round(width * 0.017));
 
         ctx.font = `700 ${fontSize1}px system-ui, -apple-system, sans-serif`;
         const w1 = ctx.measureText("Bicolano Runner").width;
+        ctx.font = `700 ${fontSizeEv}px system-ui, -apple-system, sans-serif`;
+        const wEv = eventLabel ? ctx.measureText(eventLabel).width : 0;
         ctx.font = `500 ${fontSize2}px system-ui, -apple-system, sans-serif`;
         const w2 = ctx.measureText(`Shot by ${photographerName}`).width;
 
-        const iconSize = Math.round(boxH * 0.72);
-        const boxW = Math.round(iconSize + Math.max(w1, w2) + pad * 1.4);
+        const iconSize = Math.round(boxH * 0.68);
+        const boxW = Math.round(iconSize + Math.max(w1, wEv, w2) + pad * 1.4);
         const bx = width - boxW - pad;
         const by = height - boxH - pad;
 
-        ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
+        ctx.fillStyle = "rgba(9, 9, 11, 0.80)";
         if (typeof ctx.roundRect === "function") {
           ctx.beginPath();
           ctx.roundRect(bx, by, boxW, boxH, 10);
@@ -83,19 +93,75 @@ export async function generateWatermarkedBlob(
         ctx.drawImage(mascot, ix, iy, iconSize, iconSize);
 
         const tx = ix + iconSize + Math.round(pad * 0.35);
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `700 ${fontSize1}px system-ui, -apple-system, sans-serif`;
-        ctx.fillText("Bicolano Runner", tx, by + Math.round(boxH * 0.44));
-        ctx.fillStyle = "#E4E4E7";
-        ctx.font = `500 ${fontSize2}px system-ui, -apple-system, sans-serif`;
-        ctx.fillText(`Shot by ${photographerName}`, tx, by + Math.round(boxH * 0.76));
+        if (eventLabel) {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = `700 ${fontSize1}px system-ui, -apple-system, sans-serif`;
+          ctx.fillText("Bicolano Runner", tx, by + Math.round(boxH * 0.33));
+
+          ctx.fillStyle = "#FBBF24";
+          ctx.font = `700 ${fontSizeEv}px system-ui, -apple-system, sans-serif`;
+          ctx.fillText(eventLabel, tx, by + Math.round(boxH * 0.6));
+
+          ctx.fillStyle = "#E4E4E7";
+          ctx.font = `500 ${fontSize2}px system-ui, -apple-system, sans-serif`;
+          ctx.fillText(`Shot by ${photographerName}`, tx, by + Math.round(boxH * 0.85));
+        } else {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = `700 ${fontSize1}px system-ui, -apple-system, sans-serif`;
+          ctx.fillText("Bicolano Runner", tx, by + Math.round(boxH * 0.44));
+
+          ctx.fillStyle = "#E4E4E7";
+          ctx.font = `500 ${fontSize2}px system-ui, -apple-system, sans-serif`;
+          ctx.fillText(`Shot by ${photographerName}`, tx, by + Math.round(boxH * 0.76));
+        }
       } catch {
-        // Fallback text-only watermark if mascot fails to load
-        ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
-        ctx.fillRect(width - 230, height - 46, 214, 34);
+        ctx.fillStyle = "rgba(9, 9, 11, 0.80)";
+        ctx.fillRect(width - 246, height - 52, 230, 38);
         ctx.fillStyle = "#FFFFFF";
-        ctx.font = "700 13px system-ui, sans-serif";
-        ctx.fillText(`Bicolano Runner · ${photographerName}`, width - 220, height - 24);
+        ctx.font = "700 12px system-ui, sans-serif";
+        ctx.fillText(
+          eventLabel ? `${eventLabel.slice(0, 26)}` : `Bicolano Runner · ${photographerName}`,
+          width - 236,
+          height - 29
+        );
+      }
+
+      if (eventLogoUrl) {
+        try {
+          const eventLogo = await loadImage(eventLogoUrl);
+          const logoPad = Math.round(boxH * 0.14);
+          const maxLogoH = Math.round(boxH * 0.72);
+          const ratio =
+            eventLogo.naturalHeight > 0
+              ? eventLogo.naturalWidth / eventLogo.naturalHeight
+              : 1;
+          let logoW = Math.min(
+            Math.round(width * 0.28),
+            Math.max(maxLogoH, Math.round(maxLogoH * ratio))
+          );
+          let logoH = Math.round(logoW / Math.max(0.2, ratio));
+          if (logoH > maxLogoH) {
+            logoH = maxLogoH;
+            logoW = Math.round(logoH * ratio);
+          }
+
+          const pillW = logoW + logoPad * 2;
+          const pillH = logoH + logoPad * 2;
+          const lx = pad;
+          const ly = height - pillH - pad;
+
+          ctx.fillStyle = "rgba(9, 9, 11, 0.72)";
+          if (typeof ctx.roundRect === "function") {
+            ctx.beginPath();
+            ctx.roundRect(lx, ly, pillW, pillH, 10);
+            ctx.fill();
+          } else {
+            ctx.fillRect(lx, ly, pillW, pillH);
+          }
+          ctx.drawImage(eventLogo, lx + logoPad, ly + logoPad, logoW, logoH);
+        } catch {
+          // Skip event logo badge if external image cannot be drawn
+        }
       }
     }
 
@@ -116,17 +182,55 @@ export async function generateWatermarkedBlob(
   }
 }
 
+export async function generateCleanHiResBlob(
+  file: File,
+  maxWidth = 3600,
+  quality = 0.94
+): Promise<Blob> {
+  if (file.type === "image/jpeg" && file.size <= 8 * 1024 * 1024) {
+    return file;
+  }
+  return generateWatermarkedBlob(file, "", {
+    withWatermark: false,
+    maxWidth,
+    quality
+  });
+}
+
 export async function downloadWatermarkedImage(
   srcUrl: string,
   photographerName: string,
   filename: string,
-  withWatermark: boolean
+  withWatermark: boolean,
+  options?: {
+    eventName?: string;
+    eventLogoUrl?: string | null;
+    alreadyBaked?: boolean;
+  }
 ): Promise<void> {
-  const blob = await generateWatermarkedBlob(srcUrl, photographerName, {
-    withWatermark,
-    maxWidth: 1800,
-    quality: 0.92
-  });
+  let blob: Blob;
+  if (options?.alreadyBaked) {
+    try {
+      const res = await fetch(srcUrl);
+      if (!res.ok) throw new Error("Fetch failed");
+      blob = await res.blob();
+    } catch {
+      blob = await generateWatermarkedBlob(srcUrl, photographerName, {
+        withWatermark: false,
+        maxWidth: 1800,
+        quality: 0.92
+      });
+    }
+  } else {
+    blob = await generateWatermarkedBlob(srcUrl, photographerName, {
+      withWatermark,
+      eventName: options?.eventName,
+      eventLogoUrl: options?.eventLogoUrl,
+      maxWidth: 1800,
+      quality: 0.92
+    });
+  }
+
   const blobUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = blobUrl;
@@ -137,11 +241,26 @@ export async function downloadWatermarkedImage(
   setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
 }
 
+export async function triggerDirectDownload(
+  url: string,
+  filename: string
+): Promise<void> {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 type TesseractWorker = Awaited<
   ReturnType<(typeof import("tesseract.js"))["createWorker"]>
 >;
 
 let cachedOcrWorker: TesseractWorker | null = null;
+let geminiAvailable: boolean | null = null;
 
 async function getOcrWorker(): Promise<TesseractWorker> {
   if (cachedOcrWorker) return cachedOcrWorker;
@@ -223,7 +342,6 @@ function renderPreprocessedTorso(
       data[idx + 2] = stretched;
     }
   } else {
-    // Otsu global thresholding
     let sum = 0;
     for (let t = 0; t < 256; t++) sum += t * hist[t];
     let sumB = 0;
@@ -283,7 +401,6 @@ export async function detectBibNumbersBrowser(
     const img = await loadImage(src);
     const worker = await getOcrWorker();
 
-    // Pass 1: Grayscale contrast stretch on torso crop
     const pass1Canvas = renderPreprocessedTorso(img, "contrast");
     const res1 = await worker.recognize(pass1Canvas);
     const bibs1 = extractBibCandidates(res1?.data?.text ?? "");
@@ -291,7 +408,6 @@ export async function detectBibNumbersBrowser(
       return bibs1;
     }
 
-    // Pass 2: Otsu binarized torso crop for night / colorful bibs
     const pass2Canvas = renderPreprocessedTorso(img, "otsu");
     const res2 = await worker.recognize(pass2Canvas);
     return extractBibCandidates(res2?.data?.text ?? "");
@@ -302,4 +418,76 @@ export async function detectBibNumbersBrowser(
       URL.revokeObjectURL(objectUrl);
     }
   }
+}
+
+async function encodeImageForAiOcr(fileOrUrl: File | string): Promise<string | null> {
+  let objectUrl: string | null = null;
+  try {
+    const src =
+      typeof fileOrUrl === "string"
+        ? fileOrUrl
+        : (objectUrl = URL.createObjectURL(fileOrUrl));
+
+    const img = await loadImage(src);
+    const maxWidth = 1024;
+    const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+    return dataUrl.split(",")[1] ?? null;
+  } catch {
+    return null;
+  } finally {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
+
+export async function detectBibNumbersSmart(
+  fileOrUrl: File | string,
+  authToken?: string | null
+): Promise<{ bibs: string[]; engine: "gemini" | "browser" }> {
+  if (geminiAvailable !== false && authToken) {
+    try {
+      const imageBase64 = await encodeImageForAiOcr(fileOrUrl);
+      if (imageBase64) {
+        const res = await fetch("/api/ai/detect-bibs", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authToken}`
+          },
+          body: JSON.stringify({ imageBase64, mimeType: "image/jpeg" })
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          configured?: boolean;
+          bibs?: string[];
+        };
+        if (res.ok && data.configured === false) {
+          geminiAvailable = false;
+        } else if (res.ok && data.ok) {
+          geminiAvailable = true;
+          return {
+            bibs: Array.isArray(data.bibs) ? data.bibs : [],
+            engine: "gemini"
+          };
+        }
+      }
+    } catch {
+      // Fall through cleanly to ₱0 browser OCR
+    }
+  }
+
+  const bibs = await detectBibNumbersBrowser(fileOrUrl);
+  return { bibs, engine: "browser" };
 }

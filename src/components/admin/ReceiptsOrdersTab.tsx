@@ -212,6 +212,43 @@ export function ReceiptsOrdersTab() {
                             <option value="approved">Approved</option>
                             <option value="rejected">Rejected</option>
                           </select>
+                          {req.status === "approved" && req.request_type !== "tip" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const origin =
+                                  typeof window !== "undefined" ? window.location.origin : "";
+                                const directLink = req.photo_id
+                                  ? `${origin}/api/hires/download?photoId=${req.photo_id}&ref=${encodeURIComponent(
+                                      req.gcash_ref
+                                    )}`
+                                  : `${origin}`;
+                                const msg = [
+                                  `Hi ${req.runner_name}! Verified na yung GCash payment mo (Ref: ${req.gcash_ref}) para sa Bib #${req.bib_number}.`,
+                                  req.photo_id
+                                    ? `I-tap ito para ma-download ang clean Hi-Res original (no watermark): ${directLink}`
+                                    : "",
+                                  `Pwede mo ring buksan ang photo sa app (${origin}), i-tap ang "Already paid? Enter GCash Ref #", at ilagay ang Ref: ${req.gcash_ref}. Salamat!`
+                                ]
+                                  .filter(Boolean)
+                                  .join("\n\n");
+                                try {
+                                  await navigator.clipboard.writeText(msg);
+                                  showToast("Copied Hi-Res download message for Messenger!");
+                                } catch {
+                                  showToast("Clipboard blocked — share Ref #" + req.gcash_ref);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg border text-xs font-semibold"
+                              style={{
+                                backgroundColor: "var(--br-surface-2)",
+                                borderColor: "var(--br-green)",
+                                color: "var(--br-green-text)"
+                              }}
+                            >
+                              Copy Hi-Res Msg
+                            </button>
+                          )}
                           {req.status === "rejected" && (
                             <button
                               type="button"

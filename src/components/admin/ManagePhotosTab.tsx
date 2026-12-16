@@ -2,7 +2,8 @@
 
 import React, { useMemo, useState } from "react";
 import { useApp } from "@/context/AppContext";
-import { detectBibNumbersBrowser } from "@/lib/image-tools";
+import { extractFaceDescriptors } from "@/lib/face-recognition";
+import { detectBibNumbersSmart } from "@/lib/image-tools";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { Photographer, RacePhoto } from "@/types/database";
 
@@ -31,6 +32,7 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
 
   const [drafts, setDrafts] = useState<Record<string, DraftEdit>>({});
   const [scanningId, setScanningId] = useState<string | null>(null);
+  const [scanningFaceId, setScanningFaceId] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -104,15 +106,53 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
     if (scanningId) return;
     setScanningId(p.id);
     try {
-      const detected = await detectBibNumbersBrowser(p.preview_url);
-      if (detected.length > 0) {
-        updateDraft(p, { bibsText: detected.join(", ") });
-        showToast(`Detected bib(s): #${detected.join(", #")} — click Save Changes`);
+      const supabase = createBrowserSupabaseClient();
+      const sessionToken = supabase
+        ? (await supabase.auth.getSession()).data.session?.access_token ?? null
+        : null;
+      const detected = await detectBibNumbersSmart(p.preview_url, sessionToken);
+      if (detected.bibs.length > 0) {
+        updateDraft(p, { bibsText: detected.bibs.join(", ") });
+        showToast(
+          `Detected bib(s)${
+            detected.engine === "gemini" ? " via AI" : ""
+          }: #${detected.bibs.join(", #")} — click Save Changes`
+        );
       } else {
         showToast("No bib detected automatically — enter bib manually");
       }
     } finally {
       setScanningId(null);
+    }
+  }
+
+  async function handleScanFaces(p: RacePhoto) {
+    if (scanningFaceId) return;
+    setScanningFaceId(p.id);
+    try {
+      const descriptors = await extractFaceDescriptors(p.preview_url);
+      const supabase = createBrowserSupabaseClient();
+      if (supabase && isLiveSupabase) {
+        const { error } = await supabase
+          .from("photos")
+          .update({ face_descriptors: descriptors })
+          .eq("id", p.id);
+        if (error) throw new Error(error.message);
+      }
+      setPhotos((prev) =>
+        prev.map((row) =>
+          row.id === p.id ? { ...row, face_descriptors: descriptors } : row
+        )
+      );
+      showToast(
+        descriptors.length > 0
+          ? `Indexed ${descriptors.length} face(s) for Selfie Search!`
+          : "No clear faces detected in this photo."
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to index faces");
+    } finally {
+      setScanningFaceId(null);
     }
   }
 
@@ -175,6 +215,13 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
     try {
       const supabase = createBrowserSupabaseClient();
       if (supabase && isLiveSupabase) {
+        if (p.original_path) {
+          try {
+            await supabase.storage.from("originals").remove([p.original_path]);
+          } catch {
+            // Best-effort cleanup of original vault file
+          }
+        }
         const { error } = await supabase.from("photos").delete().eq("id", p.id);
         if (error) throw new Error(error.message);
       }
@@ -326,6 +373,34 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
                       </span>
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] br-tabular">
+                      <span
+                        className="px-2 py-0.5 rounded-full font-semibold"
+                        style={{
+                          backgroundColor: "var(--br-bg)",
+                          color:
+                            (photo.face_descriptors?.length ?? 0) > 0
+                              ? "var(--br-green-text)"
+                              : "var(--br-muted)"
+                        }}
+                      >
+                        {(photo.face_descriptors?.length ?? 0) > 0
+                          ? `${photo.face_descriptors?.length} face(s) indexed`
+                          : "No faces indexed"}
+                      </span>
+                      {photo.original_path && (
+                        <span
+                          className="px-2 py-0.5 rounded-full font-semibold"
+                          style={{
+                            backgroundColor: "rgba(22, 163, 74, 0.14)",
+                            color: "var(--br-green-text)"
+                          }}
+                        >
+                          Clean Hi-Res ✓
+                        </span>
+                      )}
+                    </div>
+
                     <div className="text-xs br-muted br-tabular">
                       Shot by {pgName} · {photo.votes} votes · {photo.free_downloads} downloads
                     </div>
@@ -397,13 +472,26 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
                       </button>
                       <button
                         type="button"
-                        disabled={savingId === photo.id}
-                        onClick={() => handleSave(photo)}
-                        className="py-1.5 px-2.5 rounded-lg text-xs font-bold br-btn-primary disabled:opacity-60"
+                        disabled={scanningFaceId === photo.id}
+                        onClick={() => handleScanFaces(photo)}
+                        className="py-1.5 px-2.5 rounded-lg border text-xs font-semibold disabled:opacity-60"
+                        style={{
+                          backgroundColor: "var(--br-surface-2)",
+                          borderColor: "var(--br-border)",
+                          color: "var(--br-text)"
+                        }}
                       >
-                        {savingId === photo.id ? "Saving..." : "Save Changes"}
+                        {scanningFaceId === photo.id ? "Indexing..." : "Scan Faces"}
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      disabled={savingId === photo.id}
+                      onClick={() => handleSave(photo)}
+                      className="w-full py-1.5 px-2.5 rounded-lg text-xs font-bold br-btn-primary disabled:opacity-60"
+                    >
+                      {savingId === photo.id ? "Saving..." : "Save Changes"}
+                    </button>
 
                     {isConfirming ? (
                       <div className="flex items-center justify-between gap-2 text-xs">
