@@ -953,11 +953,28 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
 
       {/* Crew Roster Table */}
       <div className="rounded-2xl border p-5 space-y-4 br-surface-flat">
-        <div>
-          <h2 className="text-base font-bold">Crew Roster ({photographers.length})</h2>
-          <p className="text-sm br-muted mt-0.5">
-            Edit profiles, manage portal logins, update GCash numbers, or pause inactive members without losing credit on older race photos.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold">Crew Roster ({photographers.length})</h2>
+            <p className="text-sm br-muted mt-0.5">
+              Edit profiles, manage portal logins, update GCash numbers, or pause inactive members without losing credit on older race photos.
+            </p>
+          </div>
+          <div
+            className="rounded-xl border px-3.5 py-2 text-xs br-tabular shrink-0"
+            style={{
+              backgroundColor: "var(--br-bg)",
+              borderColor: "var(--br-border)"
+            }}
+          >
+            <span className="br-muted">Total Photos:</span>{" "}
+            <strong className="font-bold">{photos.length}</strong>
+            <span className="br-muted mx-2">·</span>
+            <span className="br-muted">Total Downloads:</span>{" "}
+            <strong className="font-bold" style={{ color: "var(--br-green-text)" }}>
+              {photos.reduce((sum, p) => sum + p.free_downloads, 0)}
+            </strong>
+          </div>
         </div>
 
         {isLiveSupabase && authMgmtEnabled === false && (
@@ -989,13 +1006,16 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
                 <th className="py-2 pr-4 font-semibold">Role</th>
                 <th className="py-2 pr-4 font-semibold">GCash # (Tips)</th>
                 <th className="py-2 pr-4 font-semibold">Photos</th>
+                <th className="py-2 pr-4 font-semibold">Downloads</th>
                 <th className="py-2 pr-4 font-semibold">Status</th>
                 <th className="py-2 font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y" style={{ borderColor: "var(--br-border)" }}>
               {photographers.map((pg) => {
-                const count = photos.filter((p) => p.photographer_id === pg.id).length;
+                const pgPhotos = photos.filter((p) => p.photographer_id === pg.id);
+                const count = pgPhotos.length;
+                const pgDownloads = pgPhotos.reduce((sum, p) => sum + p.free_downloads, 0);
                 const isSelf = pg.id === currentCrew.id;
                 const isEditing = editingId === pg.id;
                 const isResetting = resettingId === pg.id;
@@ -1091,6 +1111,9 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
                         />
                       </td>
                       <td className="py-3 pr-4">{count}</td>
+                      <td className="py-3 pr-4" style={{ color: "var(--br-green-text)" }}>
+                        {pgDownloads}
+                      </td>
                       <td className="py-3 pr-4">
                         {isSelf ? (
                           <span
@@ -1155,7 +1178,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
                     {isEditing && (
                       <tr>
                         <td
-                          colSpan={7}
+                          colSpan={8}
                           className="p-4"
                           style={{ backgroundColor: "var(--br-bg)" }}
                         >
@@ -1328,7 +1351,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
                     {isResetting && (
                       <tr>
                         <td
-                          colSpan={7}
+                          colSpan={8}
                           className="p-4"
                           style={{ backgroundColor: "var(--br-bg)" }}
                         >

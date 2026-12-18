@@ -140,6 +140,7 @@ export function PhotoModal({
     setDownloadingHiRes(true);
     try {
       const effectiveRef = gcashRefOverride?.trim() || getStoredRefForPhoto(photo.id);
+      const isFreeCleanDownload = freeHiRes && !isUnlocked && !effectiveRef;
 
       if (!isLiveSupabase) {
         await downloadWatermarkedImage(
@@ -148,6 +149,16 @@ export function PhotoModal({
           `BicolanoRunner_Bib${primaryBib}_HiRes.jpg`,
           false
         );
+        if (isFreeCleanDownload) {
+          setPhotos((prev) =>
+            prev.map((item) =>
+              item.id === photo.id
+                ? { ...item, free_downloads: item.free_downloads + 1 }
+                : item
+            )
+          );
+          void recordPhotoDownload(photo.id);
+        }
         markPhotoUnlocked(photo.id);
         showToast(`Demo: Clean Hi-Res image downloaded for Bib #${primaryBib}!`);
         return;
@@ -197,6 +208,16 @@ export function PhotoModal({
         data.downloadUrl,
         data.filename || `BicolanoRunner_Bib${primaryBib}_HiRes.jpg`
       );
+      if (isFreeCleanDownload) {
+        setPhotos((prev) =>
+          prev.map((item) =>
+            item.id === photo.id
+              ? { ...item, free_downloads: item.free_downloads + 1 }
+              : item
+          )
+        );
+        void recordPhotoDownload(photo.id);
+      }
       setShowRefUnlock(false);
       setVerifyRefInput("");
       showToast(`Clean Hi-Res original ready for Bib #${primaryBib}!`);
@@ -395,36 +416,49 @@ export function PhotoModal({
                     ? "Preparing Clean Hi-Res..."
                     : "Download Full-Res Original (No Watermark)"}
                 </button>
-              ) : (
+              ) : hasOriginalVault && freeHiRes ? (
                 <>
+                  <button
+                    type="button"
+                    disabled={downloadingHiRes}
+                    onClick={() => handleCleanHiResDownload()}
+                    className="w-full py-2.5 px-4 rounded-xl text-sm font-bold text-white disabled:opacity-60"
+                    style={{ backgroundColor: "var(--br-green)" }}
+                  >
+                    {downloadingHiRes
+                      ? "Preparing Clean Hi-Res..."
+                      : "Download Clean Hi-Res (No Watermark · Free)"}
+                  </button>
                   <button
                     type="button"
                     disabled={downloading}
                     onClick={handleDownload}
-                    className="w-full py-2.5 px-4 rounded-xl text-sm font-bold br-btn-primary disabled:opacity-60"
-                    style={isUnlocked ? { backgroundColor: "var(--br-green)" } : undefined}
+                    className="w-full py-2 px-3 rounded-xl border text-xs font-semibold transition-colors disabled:opacity-60"
+                    style={{
+                      backgroundColor: "var(--br-surface-2)",
+                      borderColor: "var(--br-border)",
+                      color: "var(--br-text)"
+                    }}
                   >
                     {downloading
                       ? "Preparing JPEG..."
-                      : isUnlocked
-                      ? "Download Full-Res Original"
-                      : "Free Download (Watermarked)"}
+                      : "Download Branded Copy (Watermarked · Smaller File)"}
                   </button>
-
-                  {hasOriginalVault && freeHiRes && (
-                    <button
-                      type="button"
-                      disabled={downloadingHiRes}
-                      onClick={() => handleCleanHiResDownload()}
-                      className="w-full py-2.5 px-4 rounded-xl text-sm font-bold text-white disabled:opacity-60"
-                      style={{ backgroundColor: "var(--br-green)" }}
-                    >
-                      {downloadingHiRes
-                        ? "Preparing Clean Hi-Res..."
-                        : "Download Clean Hi-Res (No Watermark · Free)"}
-                    </button>
-                  )}
                 </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={downloading}
+                  onClick={handleDownload}
+                  className="w-full py-2.5 px-4 rounded-xl text-sm font-bold br-btn-primary disabled:opacity-60"
+                  style={isUnlocked ? { backgroundColor: "var(--br-green)" } : undefined}
+                >
+                  {downloading
+                    ? "Preparing JPEG..."
+                    : isUnlocked
+                    ? "Download Full-Res Original"
+                    : "Free Download (Watermarked)"}
+                </button>
               )}
 
               <div className="grid grid-cols-2 gap-2">
