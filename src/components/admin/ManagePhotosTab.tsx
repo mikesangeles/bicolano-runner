@@ -242,8 +242,15 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold">Post-Upload Bib Editor</h2>
-            <p className="text-sm br-muted mt-0.5">
-              Fix missed bibs, re-run upgraded OCR, or update KM markers after publishing.
+            <p className="text-sm br-muted mt-0.5 br-tabular">
+              Fix missed bibs, re-run upgraded OCR, or update KM markers after publishing ·{" "}
+              <strong className="font-semibold" style={{ color: "var(--br-text)" }}>
+                {filteredPhotos.length} {filteredPhotos.length === 1 ? "photo" : "photos"}
+              </strong>{" "}
+              ·{" "}
+              <strong className="font-semibold" style={{ color: "var(--br-green-text)" }}>
+                {filteredPhotos.reduce((sum, p) => sum + p.free_downloads, 0)} total downloads
+              </strong>
             </p>
           </div>
           <button
