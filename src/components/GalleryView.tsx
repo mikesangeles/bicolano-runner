@@ -251,7 +251,7 @@ export function GalleryView() {
 
         <div className="p-4 sm:p-5 space-y-4 border-t" style={{ borderColor: "var(--br-border)" }}>
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-            <div className="md:col-span-6">
+            <div className="md:col-span-4">
               <label htmlFor="bib-search-input" className="block text-sm font-semibold mb-1.5">
                 AI Bib Number or Photographer Search
               </label>
@@ -286,6 +286,30 @@ export function GalleryView() {
             </div>
 
             <div className="md:col-span-3">
+              <label htmlFor="event-filter" className="block text-sm font-semibold mb-1.5">
+                Event
+              </label>
+              <select
+                id="event-filter"
+                value={selectedEventId}
+                onChange={(e) => setSelectedEventId(e.target.value)}
+                className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                <option value="all">All Events</option>
+                {publishedEvents.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
               <label htmlFor="pg-filter" className="block text-sm font-semibold mb-1.5">
                 Photographer
               </label>
@@ -381,62 +405,28 @@ export function GalleryView() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium br-muted">Quick-tap bib:</span>
-              {quickBibs.map((bib) => (
-                <button
-                  key={bib}
-                  type="button"
-                  onClick={() => {
-                    setSearch(bib);
-                    setSelectedEventId("all");
-                    setSelectedPhotographerId("all");
-                    clearSelfieFilter();
-                  }}
-                  className="px-3 py-1 rounded-lg border text-sm font-bold br-tabular transition-colors"
-                  style={{
-                    backgroundColor: "var(--br-surface-2)",
-                    borderColor: "var(--br-border)",
-                    color: "var(--br-text)"
-                  }}
-                >
-                  #{bib}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-sm font-medium br-muted">Quick-tap bib:</span>
+            {quickBibs.map((bib) => (
               <button
+                key={bib}
                 type="button"
-                onClick={() => setSelectedEventId("all")}
-                className="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
+                onClick={() => {
+                  setSearch(bib);
+                  setSelectedEventId("all");
+                  setSelectedPhotographerId("all");
+                  clearSelfieFilter();
+                }}
+                className="px-3 py-1 rounded-lg border text-sm font-bold br-tabular transition-colors"
                 style={{
-                  backgroundColor:
-                    selectedEventId === "all" ? "var(--br-primary)" : "var(--br-surface-2)",
-                  color: selectedEventId === "all" ? "#FFFFFF" : "var(--br-text)"
+                  backgroundColor: "var(--br-surface-2)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
                 }}
               >
-                All Events
+                #{bib}
               </button>
-              {publishedEvents.map((ev) => {
-                const active = selectedEventId === ev.id;
-                return (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    onClick={() => setSelectedEventId(ev.id)}
-                    className="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
-                    style={{
-                      backgroundColor: active ? "var(--br-primary)" : "var(--br-surface-2)",
-                      color: active ? "#FFFFFF" : "var(--br-text)"
-                    }}
-                  >
-                    {ev.name}
-                  </button>
-                );
-              })}
-            </div>
+            ))}
           </div>
 
           {selectedEventObj?.co_sponsor_logo_url && (
