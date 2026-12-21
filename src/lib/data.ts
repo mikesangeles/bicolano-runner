@@ -107,6 +107,45 @@ export async function fetchAdminTransactions(): Promise<{
   };
 }
 
+export function isBakedPreviewUrl(url: string): boolean {
+  if (!url) return false;
+  if (url.includes("/storage/v1/object/")) return true;
+  if (url.includes(".r2.dev") || url.includes(".r2.cloudflarestorage.com")) return true;
+  return /^https?:\/\//i.test(url);
+}
+
+export function getThumbUrl(previewUrl: string): string {
+  if (!previewUrl) return previewUrl;
+  try {
+    const parsed = new URL(previewUrl);
+    if (parsed.searchParams.get("thumb") !== "1") {
+      return previewUrl;
+    }
+
+    const supabaseMarker = "/storage/v1/object/public/race-photos/";
+    const markerIdx = parsed.pathname.indexOf(supabaseMarker);
+    if (markerIdx !== -1) {
+      const objectPath = parsed.pathname.slice(markerIdx + supabaseMarker.length);
+      if (objectPath && !objectPath.startsWith("thumbs/")) {
+        parsed.pathname =
+          parsed.pathname.slice(0, markerIdx + supabaseMarker.length) +
+          `thumbs/${objectPath}`;
+      }
+      parsed.searchParams.delete("thumb");
+      return parsed.toString();
+    }
+
+    const trimmedPath = parsed.pathname.replace(/^\/+/, "");
+    if (trimmedPath && !trimmedPath.startsWith("thumbs/")) {
+      parsed.pathname = `/thumbs/${trimmedPath}`;
+    }
+    parsed.searchParams.delete("thumb");
+    return parsed.toString();
+  } catch {
+    return previewUrl;
+  }
+}
+
 export async function uploadFileToBucket(
   bucket: "race-photos" | "merch-assets" | "receipts" | "originals",
   path: string,
@@ -115,8 +154,54 @@ export async function uploadFileToBucket(
   const supabase = createBrowserSupabaseClient();
   if (!supabase) return null;
 
+  // Anonymous runner payment receipts always go directly to Supabase Storage.
+  if (bucket !== "receipts") {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+
+    if (accessToken) {
+      type R2UploadResponse = {
+        ok?: boolean;
+        enabled?: boolean;
+        url?: string;
+        path?: string;
+        error?: string;
+      };
+
+      const attempt: { resOk: boolean; payload: R2UploadResponse | null } = await (async () => {
+        try {
+          const formData = new FormData();
+          formData.append("bucket", bucket);
+          formData.append("path", path);
+          formData.append("file", file, path.split("/").pop() || "upload.jpg");
+
+          const res = await fetch("/api/storage/upload", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: formData
+          });
+          const data = (await res.json().catch(() => null)) as R2UploadResponse | null;
+          return { resOk: res.ok, payload: data };
+        } catch {
+          // Network or unconfigured route fallback to Supabase Storage.
+          return { resOk: false, payload: null };
+        }
+      })();
+
+      if (attempt.payload?.enabled === true) {
+        if (attempt.resOk && attempt.payload.ok) {
+          return bucket === "originals"
+            ? attempt.payload.path ?? null
+            : attempt.payload.url ?? null;
+        }
+        throw new Error(attempt.payload.error || "Cloudflare R2 upload failed.");
+      }
+    }
+  }
+
   const { error } = await supabase.storage.from(bucket).upload(path, file, {
     upsert: true,
+    cacheControl: "31536000",
     contentType: file.type || "image/jpeg"
   });
   if (error) {

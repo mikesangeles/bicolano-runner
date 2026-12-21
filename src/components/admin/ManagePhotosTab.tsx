@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useApp } from "@/context/AppContext";
+import { getThumbUrl } from "@/lib/data";
 import { extractFaceDescriptors } from "@/lib/face-recognition";
 import { detectBibNumbersSmart } from "@/lib/image-tools";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
@@ -215,7 +216,7 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
     try {
       const supabase = createBrowserSupabaseClient();
       if (supabase && isLiveSupabase) {
-        if (p.original_path) {
+        if (p.original_path && !p.original_path.startsWith("r2:")) {
           try {
             await supabase.storage.from("originals").remove([p.original_path]);
           } catch {
@@ -360,8 +361,9 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
               >
                 <div className="relative aspect-[3/4] bg-black">
                   <img
-                    src={photo.preview_url}
+                    src={getThumbUrl(photo.preview_url)}
                     alt={`${evName} photo`}
+                    loading="lazy"
                     className="w-full h-full object-cover object-top"
                   />
                 </div>

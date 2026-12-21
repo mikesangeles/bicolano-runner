@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getR2Config, presignR2GetUrl } from "@/lib/r2";
+import { getAdminSupabase, isActiveCrewCaller } from "@/lib/supabase/crew-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -29,73 +29,6 @@ interface UnlockRow {
 interface HiResPostBody {
   photoId?: string;
   gcashRef?: string;
-}
-
-function getAdminSupabase(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!url || !serviceRoleKey) {
-    return null;
-  }
-
-  return createClient(url, serviceRoleKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false
-    }
-  });
-}
-
-async function isActiveCrewCaller(
-  request: NextRequest,
-  admin: SupabaseClient
-): Promise<boolean> {
-  let userId: string | null = null;
-  let userEmail: string | null = null;
-
-  const authHeader = request.headers.get("authorization") ?? "";
-  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
-  const token = bearerMatch?.[1]?.trim();
-
-  if (token) {
-    const { data } = await admin.auth.getUser(token);
-    if (data.user) {
-      userId = data.user.id;
-      userEmail = data.user.email ?? null;
-    }
-  } else {
-    const serverClient = await createServerSupabaseClient();
-    if (serverClient) {
-      const { data } = await serverClient.auth.getUser();
-      if (data.user) {
-        userId = data.user.id;
-        userEmail = data.user.email ?? null;
-      }
-    }
-  }
-
-  if (!userId) return false;
-
-  const { data: byId } = await admin
-    .from("photographers")
-    .select("id")
-    .eq("auth_user_id", userId)
-    .eq("is_active", true)
-    .maybeSingle();
-  if (byId) return true;
-
-  if (userEmail) {
-    const { data: byEmail } = await admin
-      .from("photographers")
-      .select("id")
-      .ilike("email", userEmail.trim())
-      .eq("is_active", true)
-      .maybeSingle();
-    if (byEmail) return true;
-  }
-
-  return false;
 }
 
 async function authorizeAndSignHiRes(
@@ -198,6 +131,33 @@ async function authorizeAndSignHiRes(
 
   const safeBib = (bibs[0] || "Photo").replace(/[^a-zA-Z0-9_-]/g, "");
   const filename = `BicolanoRunner_Bib${safeBib}_HiRes.jpg`;
+
+  if (photo.original_path.startsWith("r2:")) {
+    const r2Key = photo.original_path.slice(3).replace(/^\/+/, "");
+    const r2 = getR2Config();
+    if (!r2) {
+      return {
+        ok: false,
+        status: 503,
+        error: "Cloudflare R2 storage is not configured (missing R2 env vars)."
+      };
+    }
+
+    const signedUrl = presignR2GetUrl({
+      config: r2,
+      bucket: r2.originalsBucketName,
+      key: r2Key,
+      expiresSeconds: 600,
+      downloadFilename: filename
+    });
+
+    return {
+      ok: true,
+      downloadUrl: signedUrl,
+      filename,
+      unlockedPhotoIds: Array.from(unlockedIds)
+    };
+  }
 
   const { data: signed, error: signErr } = await admin.storage
     .from("originals")

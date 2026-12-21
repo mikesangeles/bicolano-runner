@@ -44,7 +44,7 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   const [shotTime, setShotTime] = useState<string>("06:30 AM");
   const [runOcr, setRunOcr] = useState<boolean>(true);
   const [runFaceIndex, setRunFaceIndex] = useState<boolean>(true);
-  const [saveCleanHiRes, setSaveCleanHiRes] = useState<boolean>(true);
+  const [saveCleanHiRes, setSaveCleanHiRes] = useState<boolean>(false);
   const [includeDiagonalWm, setIncludeDiagonalWm] = useState<boolean>(true);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [publishing, setPublishing] = useState<boolean>(false);
@@ -175,19 +175,26 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
           .map((s) => s.replace(/^#/, "").trim())
           .filter(Boolean);
 
-        const watermarkedBlob = await generateWatermarkedBlob(
-          item.file,
-          effectivePg.name,
-          {
-            withWatermark: settings.watermark_enabled,
-            withDiagonalWatermark: settings.watermark_enabled && includeDiagonalWm,
-            diagonalText: diagonalLabel,
-            eventName: eventWmText,
-            eventLogoUrl: eventWmLogo,
-            maxWidth: 1400,
-            quality: 0.86
-          }
-        );
+        const wmOptions = {
+          withWatermark: settings.watermark_enabled,
+          withDiagonalWatermark: settings.watermark_enabled && includeDiagonalWm,
+          diagonalText: diagonalLabel,
+          eventName: eventWmText,
+          eventLogoUrl: eventWmLogo
+        };
+
+        const [watermarkedBlob, thumbBlob] = await Promise.all([
+          generateWatermarkedBlob(item.file, effectivePg.name, {
+            ...wmOptions,
+            maxWidth: 1200,
+            quality: 0.76
+          }),
+          generateWatermarkedBlob(item.file, effectivePg.name, {
+            ...wmOptions,
+            maxWidth: 480,
+            quality: 0.72
+          })
+        ]);
 
         const safeName = `${Date.now()}_${item.file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
         let previewUrl = URL.createObjectURL(watermarkedBlob);
@@ -195,12 +202,17 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
 
         if (supabase && isLiveSupabase) {
           const previewPath = `events/${effectiveEventId}/${effectivePg.id}/${safeName}`;
-          const uploadedUrl = await uploadFileToBucket(
-            "race-photos",
-            previewPath,
-            watermarkedBlob
-          );
-          if (uploadedUrl) previewUrl = uploadedUrl;
+          const [uploadedUrl, uploadedThumbUrl] = await Promise.all([
+            uploadFileToBucket("race-photos", previewPath, watermarkedBlob),
+            uploadFileToBucket("race-photos", `thumbs/${previewPath}`, thumbBlob).catch(
+              () => null
+            )
+          ]);
+          if (uploadedUrl) {
+            previewUrl = uploadedThumbUrl
+              ? `${uploadedUrl}${uploadedUrl.includes("?") ? "&" : "?"}thumb=1`
+              : uploadedUrl;
+          }
 
           originalPath = null;
           if (saveCleanHiRes) {

@@ -216,10 +216,10 @@ export async function generateWatermarkedBlob(
 
 export async function generateCleanHiResBlob(
   file: File,
-  maxWidth = 3600,
-  quality = 0.94
+  maxWidth = 2400,
+  quality = 0.85
 ): Promise<Blob> {
-  if (file.type === "image/jpeg" && file.size <= 8 * 1024 * 1024) {
+  if (file.type === "image/jpeg" && file.size <= 2 * 1024 * 1024) {
     return file;
   }
   return generateWatermarkedBlob(file, "", {

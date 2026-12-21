@@ -3,7 +3,13 @@
 import React, { useState } from "react";
 import { X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { formatPeso, recordPhotoDownload, recordPhotoVote, uploadFileToBucket } from "@/lib/data";
+import {
+  formatPeso,
+  isBakedPreviewUrl,
+  recordPhotoDownload,
+  recordPhotoVote,
+  uploadFileToBucket
+} from "@/lib/data";
 import { downloadWatermarkedImage, triggerDirectDownload } from "@/lib/image-tools";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { RaceEvent, RacePhoto, UnlockRequest } from "@/types/database";
@@ -87,7 +93,7 @@ export function PhotoModal({
   const allowPaid = event?.allow_paid_unlocks ?? true;
   const freeHiRes = Boolean(event?.free_hires_download);
   const hasOriginalVault = Boolean(photo.original_path);
-  const isBaked = photo.preview_url.includes("/storage/v1/object/");
+  const isBaked = isBakedPreviewUrl(photo.preview_url);
   const eventWmLabel = event?.watermark_text || event?.name;
   const diagonalLabel =
     settings.brand_name.replace(/^team\s+/i, "").trim().toUpperCase() ||
