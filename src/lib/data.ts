@@ -160,37 +160,41 @@ export async function uploadFileToBucket(
     const accessToken = sessionData.session?.access_token;
 
     if (accessToken) {
-      let payload: {
+      type R2UploadResponse = {
         ok?: boolean;
         enabled?: boolean;
         url?: string;
         path?: string;
         error?: string;
-      } | null = null;
-      let resOk = false;
+      };
 
-      try {
-        const formData = new FormData();
-        formData.append("bucket", bucket);
-        formData.append("path", path);
-        formData.append("file", file, path.split("/").pop() || "upload.jpg");
+      const attempt: { resOk: boolean; payload: R2UploadResponse | null } = await (async () => {
+        try {
+          const formData = new FormData();
+          formData.append("bucket", bucket);
+          formData.append("path", path);
+          formData.append("file", file, path.split("/").pop() || "upload.jpg");
 
-        const res = await fetch("/api/storage/upload", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${accessToken}` },
-          body: formData
-        });
-        resOk = res.ok;
-        payload = (await res.json().catch(() => null)) as typeof payload;
-      } catch {
-        // Network or unconfigured route fallback to Supabase Storage.
-      }
-
-      if (payload?.enabled === true) {
-        if (resOk && payload.ok) {
-          return bucket === "originals" ? payload.path ?? null : payload.url ?? null;
+          const res = await fetch("/api/storage/upload", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: formData
+          });
+          const data = (await res.json().catch(() => null)) as R2UploadResponse | null;
+          return { resOk: res.ok, payload: data };
+        } catch {
+          // Network or unconfigured route fallback to Supabase Storage.
+          return { resOk: false, payload: null };
         }
-        throw new Error(payload.error || "Cloudflare R2 upload failed.");
+      })();
+
+      if (attempt.payload?.enabled === true) {
+        if (attempt.resOk && attempt.payload.ok) {
+          return bucket === "originals"
+            ? attempt.payload.path ?? null
+            : attempt.payload.url ?? null;
+        }
+        throw new Error(attempt.payload.error || "Cloudflare R2 upload failed.");
       }
     }
   }
