@@ -43,6 +43,117 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  const [cleanupDays, setCleanupDays] = useState<number>(90);
+  const [cleanupCount, setCleanupCount] = useState<number | null>(null);
+  const [cleanupLoading, setCleanupLoading] = useState<boolean>(false);
+  const [confirmingCleanup, setConfirmingCleanup] = useState<boolean>(false);
+  const [cleaningUp, setCleaningUp] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isSuperAdmin || !isLiveSupabase) return;
+    let cancelled = false;
+    setCleanupLoading(true);
+    setConfirmingCleanup(false);
+
+    void (async () => {
+      try {
+        const supabase = createBrowserSupabaseClient();
+        const accessToken = supabase
+          ? (await supabase.auth.getSession()).data.session?.access_token
+          : null;
+        if (!accessToken || cancelled) return;
+
+        const res = await fetch(`/api/storage/cleanup-hires?days=${cleanupDays}`, {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          count?: number;
+        } | null;
+
+        if (!cancelled && res.ok && payload?.ok && typeof payload.count === "number") {
+          setCleanupCount(payload.count);
+        }
+      } catch {
+        // Leave count unknown on network errors
+      } finally {
+        if (!cancelled) setCleanupLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSuperAdmin, isLiveSupabase, cleanupDays]);
+
+  async function handleCleanupOldHiRes() {
+    if (cleaningUp || !isSuperAdmin || !isLiveSupabase) return;
+    setCleaningUp(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const accessToken = supabase
+        ? (await supabase.auth.getSession()).data.session?.access_token
+        : null;
+      if (!accessToken) {
+        throw new Error("Please log in again to run storage cleanup.");
+      }
+
+      const res = await fetch("/api/storage/cleanup-hires", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ days: cleanupDays })
+      });
+
+      const payload = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        clearedIds?: string[];
+        deletedCount?: number;
+        failedCount?: number;
+        remainingCount?: number;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !payload) {
+        throw new Error(payload?.error || "Cleanup failed.");
+      }
+
+      const clearedSet = new Set(payload.clearedIds ?? []);
+      if (clearedSet.size > 0) {
+        setPhotos((prev) =>
+          prev.map((row) =>
+            clearedSet.has(row.id) ? { ...row, original_path: null } : row
+          )
+        );
+      }
+
+      setCleanupCount(
+        typeof payload.remainingCount === "number" ? payload.remainingCount : 0
+      );
+      setConfirmingCleanup(false);
+
+      const deleted = payload.deletedCount ?? 0;
+      const failed = payload.failedCount ?? 0;
+      if (deleted === 0 && failed === 0) {
+        showToast(`No clean Hi-Res originals older than ${cleanupDays} days.`);
+      } else if (failed > 0) {
+        showToast(
+          `Cleared ${deleted} Hi-Res original(s); ${failed} failed (try again later).`
+        );
+      } else {
+        showToast(
+          `Cleared ${deleted} old Hi-Res original(s). Gallery previews kept online.`
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not clear old Hi-Res files");
+    } finally {
+      setCleaningUp(false);
+    }
+  }
+
   useEffect(() => {
     if (!isLiveSupabase || !hasMorePhotos) return;
     const cleanBib = searchText.trim().replace(/^#/, "");
@@ -399,6 +510,80 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
           )}
         </div>
       </div>
+
+      {isSuperAdmin && isLiveSupabase && (
+        <div className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 br-surface-flat">
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-sm font-bold">Hi-Res Storage Cleanup</div>
+            <p className="text-xs br-muted br-tabular">
+              {cleanupLoading
+                ? "Checking old clean Hi-Res originals..."
+                : cleanupCount === null
+                ? "Clears heavy unwatermarked originals while keeping gallery previews online."
+                : cleanupCount === 0
+                ? `No clean Hi-Res originals older than ${cleanupDays} days.`
+                : `${cleanupCount} clean Hi-Res original${cleanupCount === 1 ? "" : "s"} older than ${cleanupDays} days (gallery previews stay online).`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              aria-label="Clean Hi-Res originals older than"
+              value={cleanupDays}
+              disabled={cleaningUp}
+              onChange={(e) => setCleanupDays(Number(e.target.value))}
+              className="rounded-xl border px-3 py-2 text-xs sm:text-sm"
+              style={{
+                backgroundColor: "var(--br-bg)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              <option value={30}>Older than 30 days</option>
+              <option value={60}>Older than 60 days</option>
+              <option value={90}>Older than 90 days</option>
+              <option value={180}>Older than 180 days</option>
+            </select>
+
+            {confirmingCleanup ? (
+              <>
+                <button
+                  type="button"
+                  disabled={cleaningUp}
+                  onClick={() => setConfirmingCleanup(false)}
+                  className="px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold disabled:opacity-60"
+                  style={{ borderColor: "var(--br-border)" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={cleaningUp}
+                  onClick={() => void handleCleanupOldHiRes()}
+                  className="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold text-white disabled:opacity-60"
+                  style={{ backgroundColor: "var(--br-primary)" }}
+                >
+                  {cleaningUp ? "Clearing..." : "Confirm Clear"}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={cleaningUp || cleanupLoading || (cleanupCount !== null && cleanupCount === 0)}
+                onClick={() => setConfirmingCleanup(true)}
+                className="px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold disabled:opacity-50 transition-colors"
+                style={{
+                  backgroundColor: "var(--br-surface-2)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                Clear Old Hi-Res
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Photo Grid */}
       {filteredPhotos.length === 0 ? (
