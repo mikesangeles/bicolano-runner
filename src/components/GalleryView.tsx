@@ -3,7 +3,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Camera } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { formatPeso, getThumbUrl, isBakedPreviewUrl } from "@/lib/data";
+import {
+  formatPeso,
+  getThumbUrl,
+  isBakedPreviewUrl,
+  searchPhotosInDatabase
+} from "@/lib/data";
 import {
   extractPrimarySelfieDescriptor,
   matchPhotosByFace,
@@ -18,6 +23,12 @@ export function GalleryView() {
     photographers,
     events,
     photos,
+    totalPhotosCount,
+    hasMorePhotos,
+    loadingMorePhotos,
+    loadMorePhotos,
+    mergePhotos,
+    isLiveSupabase,
     unlockedPhotoIds,
     showToast
   } = useApp();
@@ -39,6 +50,41 @@ export function GalleryView() {
       }
     };
   }, [selfiePreviewUrl]);
+
+  useEffect(() => {
+    if (!isLiveSupabase || !hasMorePhotos) return;
+    const cleanBib = search.trim().replace(/^#/, "");
+    const shouldQuery =
+      /^\d+$/.test(cleanBib) ||
+      selectedEventId !== "all" ||
+      selectedPhotographerId !== "all";
+    if (!shouldQuery) return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void searchPhotosInDatabase({
+        bib: cleanBib,
+        eventId: selectedEventId,
+        photographerId: selectedPhotographerId
+      }).then((rows) => {
+        if (!cancelled && rows.length) {
+          mergePhotos(rows);
+        }
+      });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    isLiveSupabase,
+    hasMorePhotos,
+    search,
+    selectedEventId,
+    selectedPhotographerId,
+    mergePhotos
+  ]);
 
   const publishedEvents = useMemo(
     () => events.filter((e) => e.status === "published"),
@@ -600,6 +646,28 @@ export function GalleryView() {
               </article>
             );
           })}
+        </div>
+      )}
+
+      {hasMorePhotos && (
+        <div className="flex flex-col items-center gap-2 pt-2">
+          <button
+            type="button"
+            disabled={loadingMorePhotos}
+            onClick={() => void loadMorePhotos()}
+            className="px-5 py-2.5 rounded-xl border text-sm font-bold disabled:opacity-60 transition-colors"
+            style={{
+              backgroundColor: "var(--br-surface-2)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          >
+            {loadingMorePhotos ? "Loading more photos..." : "Load More Photos"}
+          </button>
+          <span className="text-xs br-muted br-tabular">
+            Showing {photos.length}
+            {totalPhotosCount !== null ? ` of ${totalPhotosCount}` : "+"} loaded photos
+          </span>
         </div>
       )}
 

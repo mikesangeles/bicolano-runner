@@ -20,11 +20,15 @@ import type {
   UnlockRequest
 } from "@/types/database";
 
+export const PHOTOS_PAGE_SIZE = 240;
+
 export interface AppDataBundle {
   settings: AppSettings;
   photographers: Photographer[];
   events: RaceEvent[];
   photos: RacePhoto[];
+  totalPhotosCount: number | null;
+  hasMorePhotos: boolean;
   merch: MerchProduct[];
   clubs: RunningClub[];
   isLive: boolean;
@@ -38,6 +42,8 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
       photographers: DEMO_PHOTOGRAPHERS,
       events: DEMO_EVENTS,
       photos: DEMO_PHOTOS,
+      totalPhotosCount: DEMO_PHOTOS.length,
+      hasMorePhotos: false,
       merch: DEMO_MERCH,
       clubs: DEMO_CLUBS,
       isLive: false
@@ -49,10 +55,21 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
       supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
       supabase.from("photographers").select("*").order("created_at", { ascending: true }),
       supabase.from("events").select("*").order("event_date", { ascending: false }),
-      supabase.from("photos").select("*").order("created_at", { ascending: false }).limit(240),
+      supabase
+        .from("photos")
+        .select("*", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .range(0, PHOTOS_PAGE_SIZE - 1),
       supabase.from("merch_products").select("*").order("sort_order", { ascending: true }),
       supabase.from("running_clubs").select("*").order("name", { ascending: true })
     ]);
+
+    const initialPhotos = (phRes.data as RacePhoto[] | null) ?? [];
+    const totalCount = typeof phRes.count === "number" ? phRes.count : null;
+    const hasMore =
+      totalCount !== null
+        ? initialPhotos.length < totalCount
+        : initialPhotos.length >= PHOTOS_PAGE_SIZE;
 
     return {
       settings: (settingsRes.data as AppSettings | null) ?? DEMO_SETTINGS,
@@ -62,7 +79,9 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
       events: (evRes.data as RaceEvent[] | null)?.length
         ? (evRes.data as RaceEvent[])
         : DEMO_EVENTS,
-      photos: (phRes.data as RacePhoto[] | null) ?? [],
+      photos: initialPhotos,
+      totalPhotosCount: totalCount,
+      hasMorePhotos: hasMore,
       merch: (merchRes.data as MerchProduct[] | null)?.length
         ? (merchRes.data as MerchProduct[])
         : DEMO_MERCH,
@@ -77,11 +96,81 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
       photographers: DEMO_PHOTOGRAPHERS,
       events: DEMO_EVENTS,
       photos: DEMO_PHOTOS,
+      totalPhotosCount: DEMO_PHOTOS.length,
+      hasMorePhotos: false,
       merch: DEMO_MERCH,
       clubs: DEMO_CLUBS,
       isLive: false
     };
   }
+}
+
+export async function fetchMorePhotos(
+  offset: number,
+  limit = PHOTOS_PAGE_SIZE
+): Promise<{ photos: RacePhoto[]; totalCount: number | null; hasMore: boolean }> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) {
+    return { photos: [], totalCount: null, hasMore: false };
+  }
+
+  const start = Math.max(0, offset);
+  const end = start + Math.max(1, limit) - 1;
+  const { data, count, error } = await supabase
+    .from("photos")
+    .select("*", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(start, end);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const rows = (data as RacePhoto[] | null) ?? [];
+  const totalCount = typeof count === "number" ? count : null;
+  const hasMore =
+    totalCount !== null ? start + rows.length < totalCount : rows.length >= limit;
+
+  return { photos: rows, totalCount, hasMore };
+}
+
+export async function searchPhotosInDatabase(params: {
+  bib?: string;
+  eventId?: string;
+  photographerId?: string;
+  limit?: number;
+}): Promise<RacePhoto[]> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return [];
+
+  const cleanBib = params.bib?.trim().replace(/^#/, "") ?? "";
+  const isExactBib = /^\d+$/.test(cleanBib);
+  const hasEvent = Boolean(params.eventId && params.eventId !== "all");
+  const hasPg = Boolean(params.photographerId && params.photographerId !== "all");
+
+  if (!isExactBib && !hasEvent && !hasPg) {
+    return [];
+  }
+
+  let query = supabase
+    .from("photos")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(params.limit ?? 500);
+
+  if (isExactBib) {
+    query = query.contains("bib_numbers", [cleanBib]);
+  }
+  if (hasEvent && params.eventId) {
+    query = query.eq("event_id", params.eventId);
+  }
+  if (hasPg && params.photographerId) {
+    query = query.eq("photographer_id", params.photographerId);
+  }
+
+  const { data, error } = await query;
+  if (error) return [];
+  return (data as RacePhoto[] | null) ?? [];
 }
 
 export async function fetchAdminTransactions(): Promise<{

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/context/AppContext";
-import { getThumbUrl } from "@/lib/data";
+import { getThumbUrl, searchPhotosInDatabase } from "@/lib/data";
 import { extractFaceDescriptors } from "@/lib/face-recognition";
 import { detectBibNumbersSmart } from "@/lib/image-tools";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
@@ -18,6 +18,11 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
   const {
     photos,
     setPhotos,
+    totalPhotosCount,
+    hasMorePhotos,
+    loadingMorePhotos,
+    loadMorePhotos,
+    mergePhotos,
     events,
     photographers,
     isLiveSupabase,
@@ -37,6 +42,42 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLiveSupabase || !hasMorePhotos) return;
+    const cleanBib = searchText.trim().replace(/^#/, "");
+    const effectivePg = isSuperAdmin ? pgFilter : currentCrew.id;
+    const shouldQuery =
+      /^\d+$/.test(cleanBib) || eventFilter !== "all" || pgFilter !== "all";
+    if (!shouldQuery) return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void searchPhotosInDatabase({
+        bib: cleanBib,
+        eventId: eventFilter,
+        photographerId: effectivePg
+      }).then((rows) => {
+        if (!cancelled && rows.length) {
+          mergePhotos(rows);
+        }
+      });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    isLiveSupabase,
+    hasMorePhotos,
+    searchText,
+    eventFilter,
+    pgFilter,
+    isSuperAdmin,
+    currentCrew.id,
+    mergePhotos
+  ]);
 
   const crewVisiblePhotos = useMemo(() => {
     if (isSuperAdmin) return photos;
@@ -568,6 +609,28 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
               </article>
             );
           })}
+        </div>
+      )}
+
+      {hasMorePhotos && (
+        <div className="flex flex-col items-center gap-2 pt-2">
+          <button
+            type="button"
+            disabled={loadingMorePhotos}
+            onClick={() => void loadMorePhotos()}
+            className="px-5 py-2.5 rounded-xl border text-sm font-bold disabled:opacity-60 transition-colors"
+            style={{
+              backgroundColor: "var(--br-surface-2)",
+              borderColor: "var(--br-border)",
+              color: "var(--br-text)"
+            }}
+          >
+            {loadingMorePhotos ? "Loading more photos..." : "Load More Photos"}
+          </button>
+          <span className="text-xs br-muted br-tabular">
+            Loaded {photos.length}
+            {totalPhotosCount !== null ? ` of ${totalPhotosCount}` : "+"} total photos
+          </span>
         </div>
       )}
     </div>
