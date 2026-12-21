@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Camera } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { formatPeso } from "@/lib/data";
+import { formatPeso, getThumbUrl, isBakedPreviewUrl } from "@/lib/data";
 import {
   extractPrimarySelfieDescriptor,
   matchPhotosByFace,
@@ -470,8 +470,9 @@ export function GalleryView() {
           <div className="rounded-2xl border p-4 flex items-center justify-between gap-4 br-surface-flat">
             <div className="flex items-center gap-3.5 min-w-0">
               <img
-                src={runnerOfWeek.preview_url}
+                src={getThumbUrl(runnerOfWeek.preview_url)}
                 alt={`Runner of the Week Bib ${runnerOfWeek.bib_numbers[0] ?? ""}`}
+                loading="lazy"
                 className="w-14 h-16 rounded-xl object-cover object-top shrink-0 border"
                 style={{ borderColor: "var(--br-border)" }}
               />
@@ -523,7 +524,7 @@ export function GalleryView() {
             const pgName = photographerById.get(p.photographer_id)?.name ?? "Crew";
             const unlocked = unlockedPhotoIds.includes(p.id);
             const bibLabel = p.bib_numbers.map((b) => `#${b}`).join(", ") || "Untagged";
-            const isBaked = p.preview_url.includes("/storage/v1/object/");
+            const isBaked = isBakedPreviewUrl(p.preview_url);
             const evWmLabel = ev?.watermark_text || ev?.name;
             const matchSimilarity = similarityById.get(p.id);
             const diagonalLabel =
@@ -538,8 +539,9 @@ export function GalleryView() {
               >
                 <div className="relative aspect-[3/4] overflow-hidden bg-black">
                   <img
-                    src={p.preview_url}
+                    src={getThumbUrl(p.preview_url)}
                     alt={`${ev?.name ?? "Race"} Bib ${bibLabel}`}
+                    loading="lazy"
                     className="w-full h-full object-cover object-top"
                   />
                   {typeof matchSimilarity === "number" && (
