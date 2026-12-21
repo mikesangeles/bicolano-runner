@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   DEMO_CLUBS,
   DEMO_EVENTS,
@@ -11,7 +11,12 @@ import {
   DEMO_SETTINGS,
   DEMO_UNLOCK_REQUESTS
 } from "@/lib/demo-data";
-import { fetchInitialAppBundle, isSupabaseConfigured } from "@/lib/data";
+import {
+  fetchInitialAppBundle,
+  fetchMorePhotos,
+  isSupabaseConfigured,
+  PHOTOS_PAGE_SIZE
+} from "@/lib/data";
 import type {
   AppSettings,
   CartItem,
@@ -39,6 +44,11 @@ interface AppContextValue {
   setEvents: React.Dispatch<React.SetStateAction<RaceEvent[]>>;
   photos: RacePhoto[];
   setPhotos: React.Dispatch<React.SetStateAction<RacePhoto[]>>;
+  totalPhotosCount: number | null;
+  hasMorePhotos: boolean;
+  loadingMorePhotos: boolean;
+  loadMorePhotos: () => Promise<void>;
+  mergePhotos: (incoming: RacePhoto[]) => void;
   merch: MerchProduct[];
   setMerch: React.Dispatch<React.SetStateAction<MerchProduct[]>>;
   clubs: RunningClub[];
@@ -84,6 +94,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [photographers, setPhotographers] = useState<Photographer[]>(DEMO_PHOTOGRAPHERS);
   const [events, setEvents] = useState<RaceEvent[]>(DEMO_EVENTS);
   const [photos, setPhotos] = useState<RacePhoto[]>(DEMO_PHOTOS);
+  const [totalPhotosCount, setTotalPhotosCount] = useState<number | null>(null);
+  const [hasMorePhotos, setHasMorePhotos] = useState<boolean>(false);
+  const [loadingMorePhotos, setLoadingMorePhotos] = useState<boolean>(false);
+  const loadedFeedOffsetRef = useRef<number>(0);
   const [merch, setMerch] = useState<MerchProduct[]>(DEMO_MERCH);
   const [clubs, setClubs] = useState<RunningClub[]>(DEMO_CLUBS);
   const [unlockRequests, setUnlockRequests] = useState<UnlockRequest[]>(
@@ -151,6 +165,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   }, []);
 
+  const mergePhotos = useCallback((incoming: RacePhoto[]) => {
+    if (!incoming.length) return;
+    setPhotos((prev) => {
+      const byId = new Map<string, RacePhoto>();
+      for (const row of prev) {
+        byId.set(row.id, row);
+      }
+      let added = false;
+      for (const row of incoming) {
+        if (!byId.has(row.id)) {
+          added = true;
+        }
+        byId.set(row.id, row);
+      }
+      if (!added) return prev;
+      return Array.from(byId.values()).sort((a, b) =>
+        (b.created_at || "").localeCompare(a.created_at || "")
+      );
+    });
+  }, []);
+
   const refreshData = useCallback(async () => {
     setLoadingData(true);
     const bundle = await fetchInitialAppBundle();
@@ -158,11 +193,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPhotographers(bundle.photographers);
     setEvents(bundle.events);
     setPhotos(bundle.photos);
+    setTotalPhotosCount(bundle.totalPhotosCount);
+    setHasMorePhotos(bundle.hasMorePhotos);
+    loadedFeedOffsetRef.current = bundle.photos.length;
     setMerch(bundle.merch);
     setClubs(bundle.clubs);
     setIsLiveSupabase(bundle.isLive || isSupabaseConfigured());
     setLoadingData(false);
   }, []);
+
+  const loadMorePhotos = useCallback(async () => {
+    if (loadingMorePhotos || !hasMorePhotos) return;
+    setLoadingMorePhotos(true);
+    try {
+      const res = await fetchMorePhotos(loadedFeedOffsetRef.current, PHOTOS_PAGE_SIZE);
+      loadedFeedOffsetRef.current += res.photos.length;
+      if (res.totalCount !== null) {
+        setTotalPhotosCount(res.totalCount);
+      }
+      setHasMorePhotos(res.hasMore && res.photos.length > 0);
+      mergePhotos(res.photos);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not load more photos");
+    } finally {
+      setLoadingMorePhotos(false);
+    }
+  }, [hasMorePhotos, loadingMorePhotos, mergePhotos, showToast]);
 
   useEffect(() => {
     void refreshData();
@@ -289,6 +345,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setEvents,
         photos,
         setPhotos,
+        totalPhotosCount,
+        hasMorePhotos,
+        loadingMorePhotos,
+        loadMorePhotos,
+        mergePhotos,
         merch,
         setMerch,
         clubs,
