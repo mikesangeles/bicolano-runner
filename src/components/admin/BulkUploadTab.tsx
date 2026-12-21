@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { uploadFileToBucket } from "@/lib/data";
 import { extractFaceDescriptors } from "@/lib/face-recognition";
@@ -62,6 +62,18 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   const effectivePgId = isSuperAdmin ? selectedPgId : currentCrew.id;
   const effectivePg =
     photographers.find((p) => p.id === effectivePgId) ?? currentCrew;
+
+  useEffect(() => {
+    if (!effectiveEvent) return;
+    const needsCleanHiRes = Boolean(
+      effectiveEvent.free_hires_download || effectiveEvent.allow_paid_unlocks
+    );
+    setSaveCleanHiRes(needsCleanHiRes);
+  }, [
+    effectiveEvent?.id,
+    effectiveEvent?.free_hires_download,
+    effectiveEvent?.allow_paid_unlocks
+  ]);
 
   async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -398,7 +410,7 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
             onChange={(e) => setSaveCleanHiRes(e.target.checked)}
             className="accent-[#D1161B]"
           />
-          <span>Save clean Hi-Res original (no watermark) in private vault</span>
+          <span>Save clean Hi-Res copy (needed for Free/Paid unwatermarked downloads)</span>
         </label>
 
         {settings.watermark_enabled && (

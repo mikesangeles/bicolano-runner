@@ -217,3 +217,72 @@ export function presignR2GetUrl(params: {
 
   return `https://${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
 }
+
+export async function deleteObjectFromR2(params: {
+  config: R2Config;
+  bucket: string;
+  key: string;
+}): Promise<void> {
+  const { config, bucket, key } = params;
+  const host = getR2EndpointHost(config.accountId);
+  const encodedKey = encodeS3Key(key);
+  const canonicalUri = `/${awsUriEncode(bucket)}/${encodedKey}`;
+  const { amzDate, dateStamp } = formatAmzDate(new Date());
+  const payloadHash = sha256Hex("");
+  const credentialScope = `${dateStamp}/${R2_REGION}/${R2_SERVICE}/aws4_request`;
+
+  const headersToSign: Record<string, string> = {
+    host,
+    "x-amz-content-sha256": payloadHash,
+    "x-amz-date": amzDate
+  };
+
+  const sortedHeaderNames = Object.keys(headersToSign).sort();
+  const canonicalHeaders = sortedHeaderNames
+    .map((name) => `${name}:${headersToSign[name].trim()}\n`)
+    .join("");
+  const signedHeaders = sortedHeaderNames.join(";");
+
+  const canonicalRequest = [
+    "DELETE",
+    canonicalUri,
+    "",
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest)
+  ].join("\n");
+
+  const signingKey = getSigningKey(config.secretAccessKey, dateStamp);
+  const signature = crypto
+    .createHmac("sha256", signingKey)
+    .update(stringToSign)
+    .digest("hex");
+
+  const authorization =
+    `AWS4-HMAC-SHA256 Credential=${config.accessKeyId}/${credentialScope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  const url = `https://${host}${canonicalUri}`;
+  const response = await fetch(url, {
+    method: "DELETE",
+    headers: {
+      Authorization: authorization,
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate
+    }
+  });
+
+  if (!response.ok && response.status !== 404) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(
+      `R2 delete failed (${response.status}): ${errText.slice(0, 200) || response.statusText}`
+    );
+  }
+}

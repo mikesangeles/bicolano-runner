@@ -223,6 +223,25 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
             // Best-effort cleanup of original vault file
           }
         }
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData.session?.access_token;
+          if (accessToken) {
+            await fetch("/api/storage/delete", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`
+              },
+              body: JSON.stringify({
+                previewUrl: p.preview_url,
+                originalPath: p.original_path
+              })
+            });
+          }
+        } catch {
+          // Best-effort cleanup of Cloudflare R2 objects
+        }
         const { error } = await supabase.from("photos").delete().eq("id", p.id);
         if (error) throw new Error(error.message);
       }
@@ -397,7 +416,7 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
                           ? `${photo.face_descriptors?.length} face(s) indexed`
                           : "No faces indexed"}
                       </span>
-                      {photo.original_path && (
+                      {photo.original_path ? (
                         <span
                           className="px-2 py-0.5 rounded-full font-semibold"
                           style={{
@@ -406,6 +425,16 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
                           }}
                         >
                           Clean Hi-Res ✓
+                        </span>
+                      ) : (
+                        <span
+                          className="px-2 py-0.5 rounded-full font-semibold"
+                          style={{
+                            backgroundColor: "var(--br-bg)",
+                            color: "var(--br-muted)"
+                          }}
+                        >
+                          No Hi-Res
                         </span>
                       )}
                     </div>
