@@ -18,10 +18,15 @@ export function getAdminSupabase(): SupabaseClient | null {
   });
 }
 
-export async function isActiveCrewCaller(
+export interface ActiveCrewCaller {
+  id: string;
+  role: string;
+}
+
+export async function getActiveCrewCaller(
   request: NextRequest,
   admin: SupabaseClient
-): Promise<boolean> {
+): Promise<ActiveCrewCaller | null> {
   let userId: string | null = null;
   let userEmail: string | null = null;
 
@@ -46,25 +51,41 @@ export async function isActiveCrewCaller(
     }
   }
 
-  if (!userId) return false;
+  if (!userId) return null;
 
   const { data: byId } = await admin
     .from("photographers")
-    .select("id")
+    .select("id, role")
     .eq("auth_user_id", userId)
     .eq("is_active", true)
     .maybeSingle();
-  if (byId) return true;
+  if (byId) return byId as ActiveCrewCaller;
 
   if (userEmail) {
     const { data: byEmail } = await admin
       .from("photographers")
-      .select("id")
+      .select("id, role")
       .ilike("email", userEmail.trim())
       .eq("is_active", true)
       .maybeSingle();
-    if (byEmail) return true;
+    if (byEmail) return byEmail as ActiveCrewCaller;
   }
 
-  return false;
+  return null;
+}
+
+export async function isActiveCrewCaller(
+  request: NextRequest,
+  admin: SupabaseClient
+): Promise<boolean> {
+  const crew = await getActiveCrewCaller(request, admin);
+  return Boolean(crew);
+}
+
+export async function isSuperAdminCaller(
+  request: NextRequest,
+  admin: SupabaseClient
+): Promise<boolean> {
+  const crew = await getActiveCrewCaller(request, admin);
+  return crew?.role === "super_admin";
 }
