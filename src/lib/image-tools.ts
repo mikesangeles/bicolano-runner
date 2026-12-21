@@ -245,15 +245,21 @@ export async function downloadWatermarkedImage(
   let blob: Blob;
   if (options?.alreadyBaked) {
     try {
-      const res = await fetch(srcUrl);
+      let res = await fetch(srcUrl);
       if (!res.ok) throw new Error("Fetch failed");
       blob = await res.blob();
     } catch {
-      blob = await generateWatermarkedBlob(srcUrl, photographerName, {
-        withWatermark: false,
-        maxWidth: 1800,
-        quality: 0.92
-      });
+      try {
+        const freshRes = await fetch(srcUrl, { cache: "no-cache" });
+        if (!freshRes.ok) throw new Error("Fresh fetch failed");
+        blob = await freshRes.blob();
+      } catch {
+        blob = await generateWatermarkedBlob(srcUrl, photographerName, {
+          withWatermark: false,
+          maxWidth: 1800,
+          quality: 0.92
+        });
+      }
     }
   } else {
     blob = await generateWatermarkedBlob(srcUrl, photographerName, {

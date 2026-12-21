@@ -135,7 +135,15 @@ export function PhotoModal({
           : `Free watermarked shot downloaded! Tag @BicolanoRunner on FB.`
       );
     } catch {
-      showToast("Download prepared. If blocked by browser, try opening in Chrome/Safari.");
+      const fallbackFilename = isUnlocked
+        ? `BicolanoRunner_Bib${primaryBib}_HighRes.jpg`
+        : `BicolanoRunner_Bib${primaryBib}_Free.jpg`;
+      try {
+        await triggerDirectDownload(photo.preview_url, fallbackFilename);
+        showToast("Opened photo in a new tab — long-press or right-click to save.");
+      } catch {
+        showToast("Could not download photo right now. Please try again in Chrome/Safari.");
+      }
     } finally {
       setDownloading(false);
     }
@@ -439,16 +447,14 @@ export function PhotoModal({
                     type="button"
                     disabled={downloading}
                     onClick={handleDownload}
-                    className="w-full py-2 px-3 rounded-xl border text-xs font-semibold transition-colors disabled:opacity-60"
-                    style={{
-                      backgroundColor: "var(--br-surface-2)",
-                      borderColor: "var(--br-border)",
-                      color: "var(--br-text)"
-                    }}
+                    className="w-full py-1 text-xs font-medium underline underline-offset-2 opacity-75 hover:opacity-100 transition-opacity disabled:opacity-40"
+                    style={{ color: "var(--br-muted)" }}
                   >
                     {downloading
                       ? "Preparing JPEG..."
-                      : "Download Branded Copy (Watermarked · Smaller File)"}
+                      : settings.watermark_enabled
+                      ? "Or download smaller watermarked copy"
+                      : "Or download smaller 1200px copy"}
                   </button>
                 </>
               ) : (
@@ -463,7 +469,9 @@ export function PhotoModal({
                     ? "Preparing JPEG..."
                     : isUnlocked
                     ? "Download Full-Res Original"
-                    : "Free Download (Watermarked)"}
+                    : settings.watermark_enabled
+                    ? "Free Download (Watermarked)"
+                    : "Free Download"}
                 </button>
               )}
 
