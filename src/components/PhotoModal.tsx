@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import {
   formatPeso,
@@ -45,19 +45,30 @@ interface PhotoModalProps {
   event: RaceEvent | undefined;
   photographerName: string;
   onClose: () => void;
+  initialPaymentMode?: "tip" | "single_high_res" | "bib_bundle" | null;
+  currentIndex?: number;
+  totalCount?: number;
+  onPrev?: () => void;
+  onNext?: () => void;
 }
 
 export function PhotoModal({
   photo,
   event,
   photographerName,
-  onClose
+  onClose,
+  initialPaymentMode = null,
+  currentIndex,
+  totalCount,
+  onPrev,
+  onNext
 }: PhotoModalProps) {
   const {
     settings,
     photographers,
     photos,
     setPhotos,
+    setPhotoStats,
     savedPhotoIds,
     toggleSavedPhoto,
     unlockedPhotoIds,
@@ -82,6 +93,56 @@ export function PhotoModal({
   const [downloadingHiRes, setDownloadingHiRes] = useState<boolean>(false);
   const [showRefUnlock, setShowRefUnlock] = useState<boolean>(false);
   const [verifyRefInput, setVerifyRefInput] = useState<string>("");
+
+  // Focus / Long-press Zoom state
+  const [zoomed, setZoomed] = useState<boolean>(false);
+  const [pressZooming, setPressZooming] = useState<boolean>(false);
+  const [zoomOrigin, setZoomOrigin] = useState<{ x: number; y: number }>({ x: 50, y: 35 });
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setZoomed(false);
+    setPressZooming(false);
+    setZoomOrigin({ x: 50, y: 35 });
+    setShowRefUnlock(false);
+    setVerifyRefInput("");
+    if (photo && initialPaymentMode) {
+      setPaymentMode(initialPaymentMode);
+      setSelectedAmount(
+        initialPaymentMode === "bib_bundle"
+          ? settings.bundle_price
+          : initialPaymentMode === "single_high_res"
+          ? settings.high_res_price
+          : settings.tip_presets[1] ?? 50
+      );
+    } else {
+      setPaymentMode(null);
+    }
+  }, [photo?.id, initialPaymentMode, settings.bundle_price, settings.high_res_price, settings.tip_presets]);
+
+  useEffect(() => {
+    if (!photo) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (e.key === "Escape") {
+        onClose();
+      } else if (e.key === "ArrowLeft" && onPrev) {
+        onPrev();
+      } else if (e.key === "ArrowRight" && onNext) {
+        onNext();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [photo, onClose, onPrev, onNext]);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    };
+  }, []);
 
   if (!photo) return null;
 
@@ -121,6 +182,13 @@ export function PhotoModal({
       );
       if (!isUnlocked) {
         setPhotos((prev) =>
+          prev.map((item) =>
+            item.id === photo.id
+              ? { ...item, free_downloads: item.free_downloads + 1 }
+              : item
+          )
+        );
+        setPhotoStats((prev) =>
           prev.map((item) =>
             item.id === photo.id
               ? { ...item, free_downloads: item.free_downloads + 1 }
@@ -356,34 +424,114 @@ export function PhotoModal({
             </h2>
             <p className="text-sm br-muted truncate">
               {photo.km_marker} ({photo.shot_time}) · Shot by {photographerName}
+              {typeof currentIndex === "number" && typeof totalCount === "number" && totalCount > 1
+                ? ` · ${currentIndex + 1} of ${totalCount}`
+                : ""}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg border text-sm font-semibold shrink-0"
-            style={{
-              backgroundColor: "var(--br-surface-2)",
-              borderColor: "var(--br-border)",
-              color: "var(--br-text)"
-            }}
-            aria-label="Close photo dialog"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(onPrev || onNext) && (
+              <>
+                <button
+                  type="button"
+                  onClick={onPrev}
+                  disabled={!onPrev}
+                  className="p-2 rounded-lg border text-sm font-semibold disabled:opacity-40"
+                  style={{
+                    backgroundColor: "var(--br-surface-2)",
+                    borderColor: "var(--br-border)",
+                    color: "var(--br-text)"
+                  }}
+                  aria-label="Previous photo"
+                  title="Previous photo"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onNext}
+                  disabled={!onNext}
+                  className="p-2 rounded-lg border text-sm font-semibold disabled:opacity-40"
+                  style={{
+                    backgroundColor: "var(--br-surface-2)",
+                    borderColor: "var(--br-border)",
+                    color: "var(--br-text)"
+                  }}
+                  aria-label="Next photo"
+                  title="Next photo"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg border text-sm font-semibold shrink-0"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+              aria-label="Close photo dialog"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
-          {/* Full Uncropped Photo Preview */}
-          <div className="sm:col-span-6">
+          {/* Full Uncropped Photo Preview with Focus Long-Press & Toggle Zoom */}
+          <div className="sm:col-span-6 space-y-2">
             <div
-              className="relative flex items-center justify-center rounded-xl overflow-hidden border bg-black"
-              style={{ borderColor: "var(--br-border)" }}
+              className="relative flex items-center justify-center rounded-xl overflow-hidden border bg-black select-none touch-manipulation"
+              style={{
+                borderColor: "var(--br-border)",
+                cursor: zoomed || pressZooming ? "zoom-out" : "zoom-in"
+              }}
+              onPointerDown={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+                const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+                if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+                holdTimerRef.current = setTimeout(() => {
+                  setPressZooming(true);
+                }, 260);
+              }}
+              onPointerMove={(e) => {
+                if (!zoomed && !pressZooming) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+                const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+              }}
+              onPointerUp={() => {
+                if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+                setPressZooming(false);
+              }}
+              onPointerLeave={() => {
+                if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+                setPressZooming(false);
+              }}
+              onPointerCancel={() => {
+                if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+                setPressZooming(false);
+              }}
             >
               <img
                 src={photo.preview_url}
                 alt={`Bib ${primaryBib}`}
-                className="w-full h-auto max-h-[68vh] object-contain"
+                draggable={false}
+                className="w-full h-auto max-h-[68vh] object-contain transition-transform duration-200 ease-out"
+                style={{
+                  transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+                  transform: pressZooming
+                    ? "scale(2.35)"
+                    : zoomed
+                    ? "scale(2)"
+                    : "scale(1)"
+                }}
               />
               {!isUnlocked && settings.watermark_enabled && !isBaked && (
                 <>
@@ -412,6 +560,34 @@ export function PhotoModal({
                   </div>
                 </>
               )}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs br-muted">
+              <span>Hold photo to focus zoom</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoomOrigin({ x: 50, y: 35 });
+                  setZoomed((z) => !z);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold transition-colors"
+                style={{
+                  backgroundColor: "var(--br-surface-2)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                {zoomed ? (
+                  <>
+                    <ZoomOut className="w-3.5 h-3.5" />
+                    <span>Reset Zoom</span>
+                  </>
+                ) : (
+                  <>
+                    <ZoomIn className="w-3.5 h-3.5" />
+                    <span>Zoom In</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
 

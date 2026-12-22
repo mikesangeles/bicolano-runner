@@ -48,8 +48,15 @@ async function getAuthHeader(): Promise<Record<string, string>> {
 }
 
 export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
-  const { photographers, setPhotographers, photos, unlockRequests, isLiveSupabase, showToast } =
-    useApp();
+  const {
+    photographers,
+    setPhotographers,
+    photos,
+    photoStats,
+    unlockRequests,
+    isLiveSupabase,
+    showToast
+  } = useApp();
 
   const isSuperAdmin = currentCrew.role === "super_admin";
 
@@ -542,9 +549,12 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
     }
   }
 
+  // Use full server-side photoStats so totals remain 100% accurate after page refresh.
+  const statsSource = photoStats.length > 0 ? photoStats : photos;
+
   // Regular Photographer View: Own Profile & Stats Only
   if (!isSuperAdmin) {
-    const myPhotos = photos.filter((p) => p.photographer_id === currentCrew.id);
+    const myPhotos = statsSource.filter((p) => p.photographer_id === currentCrew.id);
     const myTips = unlockRequests
       .filter((r) => r.photographer_id === currentCrew.id && r.request_type === "tip")
       .reduce((sum, r) => sum + r.amount_php, 0);
@@ -968,11 +978,11 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
             }}
           >
             <span className="br-muted">Total Photos:</span>{" "}
-            <strong className="font-bold">{photos.length}</strong>
+            <strong className="font-bold">{statsSource.length}</strong>
             <span className="br-muted mx-2">·</span>
             <span className="br-muted">Total Downloads:</span>{" "}
             <strong className="font-bold" style={{ color: "var(--br-green-text)" }}>
-              {photos.reduce((sum, p) => sum + p.free_downloads, 0)}
+              {statsSource.reduce((sum, p) => sum + p.free_downloads, 0)}
             </strong>
           </div>
         </div>
@@ -1013,7 +1023,7 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
             </thead>
             <tbody className="divide-y" style={{ borderColor: "var(--br-border)" }}>
               {photographers.map((pg) => {
-                const pgPhotos = photos.filter((p) => p.photographer_id === pg.id);
+                const pgPhotos = statsSource.filter((p) => p.photographer_id === pg.id);
                 const count = pgPhotos.length;
                 const pgDownloads = pgPhotos.reduce((sum, p) => sum + p.free_downloads, 0);
                 const isSelf = pg.id === currentCrew.id;
