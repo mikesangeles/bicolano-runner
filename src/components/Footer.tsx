@@ -6,9 +6,11 @@ import { useApp } from "@/context/AppContext";
 
 export function Footer({
   builderCredit,
+  brandUrl,
   builderUrl
 }: {
   builderCredit: string;
+  brandUrl: string;
   builderUrl: string;
 }) {
   const { settings, isLiveSupabase } = useApp();
@@ -33,15 +35,27 @@ export function Footer({
           <Link href="/admin" className="hover:underline font-semibold">
             Photographer Portal
           </Link>
-          <a
-            href={builderUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:underline font-medium"
-          >
-            Built by {builderCredit} &middot;{" "}
-            <span style={{ color: "var(--br-orange)" }}>Get an app like this</span>
-          </a>
+          <span className="font-medium">
+            Built by{" "}
+            <a
+              href={brandUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:underline"
+            >
+              {builderCredit}
+            </a>{" "}
+            &middot;{" "}
+            <a
+              href={builderUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:underline"
+              style={{ color: "var(--br-orange)" }}
+            >
+              Get an app like this
+            </a>
+          </span>
         </div>
       </div>
     </footer>
