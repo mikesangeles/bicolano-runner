@@ -43,7 +43,7 @@ export function Footer({
               rel="noopener noreferrer"
               className="hover:underline"
             >
-              {builderCredit}
+              {builderCredit} (genxrunning.com)
             </a>{" "}
             &middot;{" "}
             <a
