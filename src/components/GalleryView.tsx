@@ -224,7 +224,7 @@ export function GalleryView() {
 
   return (
     <div className="space-y-6">
-      {/* Official Hero Banner & Instant Bib / Selfie Search Console */}
+      {/* Official Hero Banner */}
       <section className="rounded-2xl border overflow-hidden br-surface">
         <div className="relative overflow-hidden" style={{ backgroundColor: "#070709" }}>
           <img
@@ -248,236 +248,299 @@ export function GalleryView() {
             </p>
           </div>
         </div>
+      </section>
 
-        <div className="p-4 sm:p-5 space-y-4 border-t" style={{ borderColor: "var(--br-border)" }}>
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-            <div className="md:col-span-4">
-              <label htmlFor="bib-search-input" className="block text-sm font-semibold mb-1.5">
-                AI Bib Number or Photographer Search
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  id="bib-search-input"
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Type bib # (10196, 5605), event, or photographer..."
-                  className="w-full rounded-xl border px-3.5 py-2.5 pr-16 text-sm focus:outline-none focus:ring-2"
+      {/* Frozen (Sticky) Bib Search & Selfie Bar */}
+      <div
+        className="sticky top-[104px] sm:top-[68px] z-20 rounded-2xl border p-2.5 sm:p-3.5 br-surface-flat backdrop-blur-md shadow-md"
+        style={{ borderColor: "var(--br-border)" }}
+      >
+        <div className="flex items-end gap-2 md:grid md:grid-cols-12 md:gap-3">
+          <div className="flex-1 min-w-0 md:col-span-4">
+            <label
+              htmlFor="bib-search-input"
+              className="hidden md:block text-sm font-semibold mb-1.5"
+            >
+              AI Bib Number or Photographer Search
+            </label>
+            <div className="relative flex items-center">
+              <input
+                id="bib-search-input"
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search bib #, event, or crew..."
+                className="w-full rounded-xl border px-3 py-2 sm:px-3.5 sm:py-2.5 pr-14 text-sm focus:outline-none focus:ring-2"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="absolute right-2 px-2 py-1 rounded-lg text-xs font-semibold"
                   style={{
-                    backgroundColor: "var(--br-bg)",
-                    borderColor: "var(--br-border)",
-                    color: "var(--br-text)"
+                    backgroundColor: "var(--br-surface-2)",
+                    color: "var(--br-muted)"
                   }}
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch("")}
-                    className="absolute right-2.5 px-2.5 py-1 rounded-lg text-xs font-semibold"
-                    style={{
-                      backgroundColor: "var(--br-surface-2)",
-                      color: "var(--br-muted)"
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="hidden md:block md:col-span-3">
+            <label htmlFor="event-filter" className="block text-sm font-semibold mb-1.5">
+              Event
+            </label>
+            <select
+              id="event-filter"
+              value={selectedEventId}
+              onChange={(e) => setSelectedEventId(e.target.value)}
+              className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
+              style={{
+                backgroundColor: "var(--br-bg)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              <option value="all">All Events</option>
+              {publishedEvents.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="hidden md:block md:col-span-2">
+            <label htmlFor="pg-filter" className="block text-sm font-semibold mb-1.5">
+              Photographer
+            </label>
+            <select
+              id="pg-filter"
+              value={selectedPhotographerId}
+              onChange={(e) => setSelectedPhotographerId(e.target.value)}
+              className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
+              style={{
+                backgroundColor: "var(--br-bg)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              <option value="all">All Photographers</option>
+              {activeCrew.map((pg) => (
+                <option key={pg.id} value={pg.id}>
+                  {pg.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="shrink-0 md:col-span-3">
+            <span className="hidden md:block text-sm font-semibold mb-1.5">
+              Selfie Match (Private)
+            </span>
+            {selfieScanning ? (
+              <div
+                className="inline-flex md:w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 sm:py-2.5 text-xs sm:text-sm font-bold opacity-70"
+                style={{
+                  backgroundColor: "var(--br-surface-2)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                <Camera className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">Scanning Face...</span>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-1.5 md:grid md:grid-cols-2 md:gap-2">
+                <label
+                  title="Take Selfie"
+                  aria-label="Take Selfie"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap transition-colors"
+                  style={{
+                    backgroundColor:
+                      selfieMatches !== null ? "var(--br-green)" : "var(--br-surface-2)",
+                    borderColor:
+                      selfieMatches !== null ? "var(--br-green)" : "var(--br-border)",
+                    color: selfieMatches !== null ? "#FFFFFF" : "var(--br-text)"
+                  }}
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span className="hidden md:inline">Take Selfie</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="user"
+                    className="hidden"
+                    onChange={handleSelfieUpload}
+                    disabled={selfieScanning}
+                  />
+                </label>
 
-            <div className="md:col-span-3">
-              <label htmlFor="event-filter" className="block text-sm font-semibold mb-1.5">
-                Event
-              </label>
-              <select
-                id="event-filter"
-                value={selectedEventId}
-                onChange={(e) => setSelectedEventId(e.target.value)}
-                className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
-                style={{
-                  backgroundColor: "var(--br-bg)",
-                  borderColor: "var(--br-border)",
-                  color: "var(--br-text)"
-                }}
-              >
-                <option value="all">All Events</option>
-                {publishedEvents.map((ev) => (
-                  <option key={ev.id} value={ev.id}>
-                    {ev.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="md:col-span-2">
-              <label htmlFor="pg-filter" className="block text-sm font-semibold mb-1.5">
-                Photographer
-              </label>
-              <select
-                id="pg-filter"
-                value={selectedPhotographerId}
-                onChange={(e) => setSelectedPhotographerId(e.target.value)}
-                className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
-                style={{
-                  backgroundColor: "var(--br-bg)",
-                  borderColor: "var(--br-border)",
-                  color: "var(--br-text)"
-                }}
-              >
-                <option value="all">All Photographers</option>
-                {activeCrew.map((pg) => (
-                  <option key={pg.id} value={pg.id}>
-                    {pg.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="md:col-span-3">
-              <span className="block text-sm font-semibold mb-1.5">
-                Selfie Match (Private)
-              </span>
-              {selfieScanning ? (
-                <div
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold opacity-70"
+                <label
+                  title="Upload Selfie Photo"
+                  aria-label="Upload Selfie Photo"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap transition-colors"
                   style={{
                     backgroundColor: "var(--br-surface-2)",
                     borderColor: "var(--br-border)",
                     color: "var(--br-text)"
                   }}
                 >
-                  <Camera className="w-4 h-4 shrink-0" />
-                  <span>Scanning Face...</span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <label
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap transition-colors"
-                    style={{
-                      backgroundColor:
-                        selfieMatches !== null ? "var(--br-green)" : "var(--br-surface-2)",
-                      borderColor:
-                        selfieMatches !== null ? "var(--br-green)" : "var(--br-border)",
-                      color: selfieMatches !== null ? "#FFFFFF" : "var(--br-text)"
-                    }}
-                  >
-                    <Camera className="w-4 h-4 shrink-0" />
-                    <span>Take Selfie</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="user"
-                      className="hidden"
-                      onChange={handleSelfieUpload}
-                      disabled={selfieScanning}
-                    />
-                  </label>
-
-                  <label
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap transition-colors"
-                    style={{
-                      backgroundColor: "var(--br-surface-2)",
-                      borderColor: "var(--br-border)",
-                      color: "var(--br-text)"
-                    }}
-                  >
-                    <Upload className="w-4 h-4 shrink-0" />
-                    <span>Upload</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleSelfieUpload}
-                      disabled={selfieScanning}
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span className="hidden md:inline">Upload</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleSelfieUpload}
+                    disabled={selfieScanning}
+                  />
+                </label>
+              </div>
+            )}
           </div>
+        </div>
+      </div>
 
-          {(selfiePreviewUrl || selfieMatches !== null) && (
-            <div
-              className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3"
+      {/* Filters & Quick-Tap Bib Card */}
+      <div className="rounded-2xl border p-3.5 sm:p-4 space-y-3 br-surface-flat">
+        <div className="grid grid-cols-2 gap-2.5 md:hidden">
+          <div>
+            <label htmlFor="event-filter-mobile" className="block text-xs font-semibold mb-1">
+              Event
+            </label>
+            <select
+              id="event-filter-mobile"
+              value={selectedEventId}
+              onChange={(e) => setSelectedEventId(e.target.value)}
+              className="w-full rounded-xl border px-2.5 py-2 text-xs"
               style={{
                 backgroundColor: "var(--br-bg)",
-                borderColor: "var(--br-green)"
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
               }}
             >
-              <div className="flex items-center gap-3 min-w-0">
-                {selfiePreviewUrl && (
-                  <img
-                    src={selfiePreviewUrl}
-                    alt="Your selfie"
-                    className="w-10 h-10 rounded-full object-cover border shrink-0"
-                    style={{ borderColor: "var(--br-border)" }}
-                  />
-                )}
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-bold">
-                    {selfieScanning
-                      ? "Scanning race photos on your device..."
-                      : `Found ${filteredPhotos.length} face match(es)`}
-                  </div>
-                  <div className="text-xs br-muted">
-                    Private on-device scan &mdash; your selfie is never uploaded.
-                  </div>
+              <option value="all">All Events</option>
+              {publishedEvents.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="pg-filter-mobile" className="block text-xs font-semibold mb-1">
+              Photographer
+            </label>
+            <select
+              id="pg-filter-mobile"
+              value={selectedPhotographerId}
+              onChange={(e) => setSelectedPhotographerId(e.target.value)}
+              className="w-full rounded-xl border px-2.5 py-2 text-xs"
+              style={{
+                backgroundColor: "var(--br-bg)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              <option value="all">All Photographers</option>
+              {activeCrew.map((pg) => (
+                <option key={pg.id} value={pg.id}>
+                  {pg.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {(selfiePreviewUrl || selfieMatches !== null) && (
+          <div
+            className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3"
+            style={{
+              backgroundColor: "var(--br-bg)",
+              borderColor: "var(--br-green)"
+            }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              {selfiePreviewUrl && (
+                <img
+                  src={selfiePreviewUrl}
+                  alt="Your selfie"
+                  className="w-10 h-10 rounded-full object-cover border shrink-0"
+                  style={{ borderColor: "var(--br-border)" }}
+                />
+              )}
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold">
+                  {selfieScanning
+                    ? "Scanning race photos on your device..."
+                    : `Found ${filteredPhotos.length} face match(es)`}
+                </div>
+                <div className="text-xs br-muted">
+                  Private on-device scan &mdash; your selfie is never uploaded.
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={clearSelfieFilter}
-                className="px-3 py-1.5 rounded-lg border text-xs font-semibold shrink-0"
-                style={{
-                  backgroundColor: "var(--br-surface-2)",
-                  borderColor: "var(--br-border)",
-                  color: "var(--br-text)"
-                }}
-              >
-                Clear Selfie
-              </button>
             </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="text-sm font-medium br-muted">Quick-tap bib:</span>
-            {quickBibs.map((bib) => (
-              <button
-                key={bib}
-                type="button"
-                onClick={() => {
-                  setSearch(bib);
-                  setSelectedEventId("all");
-                  setSelectedPhotographerId("all");
-                  clearSelfieFilter();
-                }}
-                className="px-3 py-1 rounded-lg border text-sm font-bold br-tabular transition-colors"
-                style={{
-                  backgroundColor: "var(--br-surface-2)",
-                  borderColor: "var(--br-border)",
-                  color: "var(--br-text)"
-                }}
-              >
-                #{bib}
-              </button>
-            ))}
-          </div>
-
-          {selectedEventObj?.co_sponsor_logo_url && (
-            <div
-              className="flex items-center gap-3 pt-3 border-t text-xs br-muted"
-              style={{ borderColor: "var(--br-border)" }}
+            <button
+              type="button"
+              onClick={clearSelfieFilter}
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold shrink-0"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
             >
-              <span>Event Co-Organizer / Partner:</span>
-              <img
-                src={selectedEventObj.co_sponsor_logo_url}
-                alt={`${selectedEventObj.name} partner logo`}
-                className="h-8 object-contain rounded"
-              />
-            </div>
-          )}
+              Clear Selfie
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs sm:text-sm font-medium br-muted">Quick-tap bib:</span>
+          {quickBibs.map((bib) => (
+            <button
+              key={bib}
+              type="button"
+              onClick={() => {
+                setSearch(bib);
+                setSelectedEventId("all");
+                setSelectedPhotographerId("all");
+                clearSelfieFilter();
+              }}
+              className="px-3 py-1 rounded-lg border text-xs sm:text-sm font-bold br-tabular transition-colors"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              #{bib}
+            </button>
+          ))}
         </div>
-      </section>
+
+        {selectedEventObj?.co_sponsor_logo_url && (
+          <div
+            className="flex items-center gap-3 pt-3 border-t text-xs br-muted"
+            style={{ borderColor: "var(--br-border)" }}
+          >
+            <span>Event Co-Organizer / Partner:</span>
+            <img
+              src={selectedEventObj.co_sponsor_logo_url}
+              alt={`${selectedEventObj.name} partner logo`}
+              className="h-8 object-contain rounded"
+            />
+          </div>
+        )}
+      </div>
 
       {/* Dynamic Bib Race Bundle Callout */}
       {exactBibMatches.length >= 2 && (
@@ -607,12 +670,12 @@ export function GalleryView() {
                 onClick={() => setActivePhoto(p)}
                 className="cursor-pointer rounded-2xl border overflow-hidden br-surface-flat br-card-hover"
               >
-                <div className="relative aspect-[3/4] overflow-hidden bg-black">
+                <div className="relative overflow-hidden bg-black sm:aspect-[4/5] sm:flex sm:items-center sm:justify-center">
                   <img
                     src={getThumbUrl(p.preview_url)}
                     alt={`${ev?.name ?? "Race"} Bib ${bibLabel}`}
                     loading="lazy"
-                    className="w-full h-full object-cover object-top"
+                    className="w-full h-auto block sm:h-full sm:object-contain"
                   />
                   {typeof matchSimilarity === "number" && (
                     <span
