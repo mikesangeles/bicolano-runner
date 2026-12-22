@@ -14,10 +14,40 @@ export const viewport: Viewport = {
   initialScale: 1
 };
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL || "https://bicolanorunner.genxrunning.com";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: "Team Bicolano Runner | Free Race Photos, Merch & Community",
   description:
     "Search your race photos instantly by bib number, download free watermarked shots, support Bicolano Runner photographers via GCash, and shop official Bicolano Runner merch.",
+  alternates: {
+    canonical: "/"
+  },
+  openGraph: {
+    type: "website",
+    url: siteUrl,
+    siteName: "Team Bicolano Runner · GEN-X RUNNING",
+    title: "Team Bicolano Runner | Free Race Photos, Merch & Community",
+    description:
+      "Search your race photos instantly by bib number or private selfie, download free previews or clean Hi-Res shots, and shop official merch.",
+    images: [
+      {
+        url: "/images/banner.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Team Bicolano Runner"
+      }
+    ]
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Team Bicolano Runner | Free Race Photos, Merch & Community",
+    description:
+      "Search your race photos instantly by bib number or private selfie.",
+    images: ["/images/banner.jpg"]
+  },
   manifest: "/manifest.json",
   icons: {
     icon: "/icons/icon-192.png",
