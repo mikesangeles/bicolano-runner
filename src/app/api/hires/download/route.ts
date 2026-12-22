@@ -199,9 +199,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
+  const proxyParams = new URLSearchParams({ photoId });
+  if (gcashRef?.trim()) {
+    proxyParams.set("ref", gcashRef.trim());
+  }
+
   return NextResponse.json({
     ok: true,
-    downloadUrl: result.downloadUrl,
+    downloadUrl: `/api/hires/download?${proxyParams.toString()}`,
     filename: result.filename,
     unlockedPhotoIds: result.unlockedPhotoIds
   });
@@ -220,5 +225,29 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
-  return NextResponse.redirect(result.downloadUrl);
+  // Stream the file server-side so in-app browsers (e.g. Facebook/Messenger)
+  // appending ?fbclid=... never invalidate the presigned R2/Supabase signature.
+  const upstream = await fetch(result.downloadUrl, { cache: "no-store" });
+  if (!upstream.ok || !upstream.body) {
+    return NextResponse.json(
+      { error: "Failed to fetch Hi-Res file from storage." },
+      { status: upstream.status === 404 ? 404 : 502 }
+    );
+  }
+
+  const safeFilename = result.filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const headers = new Headers({
+    "Content-Type": upstream.headers.get("content-type") || "image/jpeg",
+    "Content-Disposition": `attachment; filename="${safeFilename}"`,
+    "Cache-Control": "private, no-store"
+  });
+  const contentLength = upstream.headers.get("content-length");
+  if (contentLength) {
+    headers.set("Content-Length", contentLength);
+  }
+
+  return new NextResponse(upstream.body, {
+    status: 200,
+    headers
+  });
 }
