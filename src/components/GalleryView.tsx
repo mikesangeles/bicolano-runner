@@ -26,6 +26,7 @@ export function GalleryView() {
     events,
     photos,
     setPhotos,
+    photoStats,
     setPhotoStats,
     totalPhotosCount,
     hasMorePhotos,
@@ -271,6 +272,15 @@ export function GalleryView() {
     if (!activePhoto) return -1;
     return filteredPhotos.findIndex((p) => p.id === activePhoto.id);
   }, [activePhoto, filteredPhotos]);
+
+  const totalUploadedPhotos = useMemo(() => {
+    if (photoStats.length > 0) {
+      return photoStats.filter(
+        (p) => eventById.get(p.event_id)?.status !== "archived"
+      ).length;
+    }
+    return totalPhotosCount ?? filteredPhotos.length;
+  }, [photoStats, eventById, totalPhotosCount, filteredPhotos.length]);
 
   async function handleDownloadAll() {
     if (bulkDownloading || !filteredPhotos.length) return;
@@ -778,7 +788,9 @@ export function GalleryView() {
         <div className="flex items-center gap-3">
           <h2 className="text-base sm:text-lg font-bold">Race Gallery</h2>
           <span className="text-sm br-muted br-tabular">
-            {filteredPhotos.length} {filteredPhotos.length === 1 ? "photo" : "photos"}
+            {totalUploadedPhotos > 0
+              ? `${filteredPhotos.length} / ${totalUploadedPhotos} photos`
+              : `${filteredPhotos.length} ${filteredPhotos.length === 1 ? "photo" : "photos"}`}
           </span>
         </div>
 
