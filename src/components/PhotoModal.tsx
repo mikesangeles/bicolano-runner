@@ -374,16 +374,16 @@ export function PhotoModal({
         </div>
 
         <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
-          {/* Portrait Preview */}
+          {/* Full Uncropped Photo Preview */}
           <div className="sm:col-span-6">
             <div
-              className="relative aspect-[3/4] rounded-xl overflow-hidden border bg-black"
+              className="relative flex items-center justify-center rounded-xl overflow-hidden border bg-black"
               style={{ borderColor: "var(--br-border)" }}
             >
               <img
                 src={photo.preview_url}
                 alt={`Bib ${primaryBib}`}
-                className="w-full h-full object-cover object-top"
+                className="w-full h-auto max-h-[68vh] object-contain"
               />
               {!isUnlocked && settings.watermark_enabled && !isBaked && (
                 <>
