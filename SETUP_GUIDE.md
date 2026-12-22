@@ -26,7 +26,7 @@ Follow this 10-minute checklist to deploy the live public app with **₱0 out of
 3. Under **Environment Variables**, add:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `NEXT_PUBLIC_SITE_URL` (set to your Vercel URL, e.g., `https://bicolano-runner.vercel.app`)
+   - `NEXT_PUBLIC_SITE_URL` (set to your custom domain / Vercel URL, e.g., `https://bicolanorunner.genxrunning.com`)
    - `NEXT_PUBLIC_STORAGE_BUCKET` = `race-photos`
    - `NEXT_PUBLIC_BUILDER_CREDIT` = `Mike S.` *(your portfolio footer credit)*
    - `SUPABASE_SERVICE_ROLE_KEY` *(optional, server-only — copy the legacy `service_role` key from Supabase **Project Settings → API Keys**; lets Mike manage crew logins inside `/admin` and serves signed clean Hi-Res downloads)*
