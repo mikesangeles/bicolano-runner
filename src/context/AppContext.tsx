@@ -15,7 +15,8 @@ import {
   fetchInitialAppBundle,
   fetchMorePhotos,
   isSupabaseConfigured,
-  PHOTOS_PAGE_SIZE
+  PHOTOS_PAGE_SIZE,
+  type PhotoStatRow
 } from "@/lib/data";
 import type {
   AppSettings,
@@ -44,6 +45,8 @@ interface AppContextValue {
   setEvents: React.Dispatch<React.SetStateAction<RaceEvent[]>>;
   photos: RacePhoto[];
   setPhotos: React.Dispatch<React.SetStateAction<RacePhoto[]>>;
+  photoStats: PhotoStatRow[];
+  setPhotoStats: React.Dispatch<React.SetStateAction<PhotoStatRow[]>>;
   totalPhotosCount: number | null;
   hasMorePhotos: boolean;
   loadingMorePhotos: boolean;
@@ -94,6 +97,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [photographers, setPhotographers] = useState<Photographer[]>(DEMO_PHOTOGRAPHERS);
   const [events, setEvents] = useState<RaceEvent[]>(DEMO_EVENTS);
   const [photos, setPhotos] = useState<RacePhoto[]>(DEMO_PHOTOS);
+  const [photoStats, setPhotoStats] = useState<PhotoStatRow[]>(() =>
+    DEMO_PHOTOS.map((p) => ({
+      id: p.id,
+      event_id: p.event_id,
+      photographer_id: p.photographer_id,
+      free_downloads: p.free_downloads,
+      votes: p.votes
+    }))
+  );
   const [totalPhotosCount, setTotalPhotosCount] = useState<number | null>(null);
   const [hasMorePhotos, setHasMorePhotos] = useState<boolean>(false);
   const [loadingMorePhotos, setLoadingMorePhotos] = useState<boolean>(false);
@@ -193,6 +205,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPhotographers(bundle.photographers);
     setEvents(bundle.events);
     setPhotos(bundle.photos);
+    setPhotoStats(bundle.photoStats);
     setTotalPhotosCount(bundle.totalPhotosCount);
     setHasMorePhotos(bundle.hasMorePhotos);
     loadedFeedOffsetRef.current = bundle.photos.length;
@@ -345,6 +358,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setEvents,
         photos,
         setPhotos,
+        photoStats,
+        setPhotoStats,
         totalPhotosCount,
         hasMorePhotos,
         loadingMorePhotos,

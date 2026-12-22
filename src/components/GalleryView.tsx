@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { Camera, Upload } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Camera, Download, Upload, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import {
   formatPeso,
   getThumbUrl,
   isBakedPreviewUrl,
+  recordPhotoDownload,
   searchPhotosInDatabase
 } from "@/lib/data";
 import {
@@ -14,6 +15,7 @@ import {
   matchPhotosByFace,
   type FaceMatchResult
 } from "@/lib/face-recognition";
+import { downloadWatermarkedImage, triggerDirectDownload } from "@/lib/image-tools";
 import { PhotoModal } from "@/components/PhotoModal";
 import type { RacePhoto } from "@/types/database";
 
@@ -23,6 +25,8 @@ export function GalleryView() {
     photographers,
     events,
     photos,
+    setPhotos,
+    setPhotoStats,
     totalPhotosCount,
     hasMorePhotos,
     loadingMorePhotos,
@@ -37,6 +41,18 @@ export function GalleryView() {
   const [selectedEventId, setSelectedEventId] = useState<string>("all");
   const [selectedPhotographerId, setSelectedPhotographerId] = useState<string>("all");
   const [activePhoto, setActivePhoto] = useState<RacePhoto | null>(null);
+  const [modalInitialPaymentMode, setModalInitialPaymentMode] = useState<
+    "tip" | "single_high_res" | "bib_bundle" | null
+  >(null);
+
+  // Download All + Tip Crew modal state
+  const [downloadAllOpen, setDownloadAllOpen] = useState<boolean>(false);
+  const [bulkDownloading, setBulkDownloading] = useState<boolean>(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number }>({
+    done: 0,
+    total: 0
+  });
+  const cancelBulkRef = useRef<boolean>(false);
 
   // Private on-device Selfie Face Search state
   const [selfiePreviewUrl, setSelfiePreviewUrl] = useState<string | null>(null);
@@ -218,6 +234,127 @@ export function GalleryView() {
         p.bib_numbers.some((b) => b.toLowerCase() === q)
     );
   }, [photos, search, eventById]);
+
+  const paidBundleMatches = useMemo(
+    () =>
+      exactBibMatches.filter((p) => {
+        const ev = eventById.get(p.event_id);
+        return (
+          (ev?.allow_paid_unlocks ?? true) &&
+          !ev?.free_hires_download &&
+          !unlockedPhotoIds.includes(p.id)
+        );
+      }),
+    [exactBibMatches, eventById, unlockedPhotoIds]
+  );
+
+  const hasActiveFilter = Boolean(
+    search.trim() ||
+      selectedEventId !== "all" ||
+      selectedPhotographerId !== "all" ||
+      selfieMatches !== null
+  );
+
+  const resultPhotographers = useMemo(() => {
+    const seen = new Set<string>();
+    const list: (typeof photographers)[number][] = [];
+    for (const p of filteredPhotos) {
+      if (seen.has(p.photographer_id)) continue;
+      seen.add(p.photographer_id);
+      const pg = photographerById.get(p.photographer_id);
+      if (pg) list.push(pg);
+    }
+    return list;
+  }, [filteredPhotos, photographerById]);
+
+  const activePhotoIndex = useMemo(() => {
+    if (!activePhoto) return -1;
+    return filteredPhotos.findIndex((p) => p.id === activePhoto.id);
+  }, [activePhoto, filteredPhotos]);
+
+  async function handleDownloadAll() {
+    if (bulkDownloading || !filteredPhotos.length) return;
+    cancelBulkRef.current = false;
+    setBulkDownloading(true);
+    setBulkProgress({ done: 0, total: filteredPhotos.length });
+
+    let succeeded = 0;
+    try {
+      for (let i = 0; i < filteredPhotos.length; i += 1) {
+        if (cancelBulkRef.current) break;
+        const p = filteredPhotos[i];
+        const ev = eventById.get(p.event_id);
+        const pgName = photographerById.get(p.photographer_id)?.name ?? "Crew";
+        const primaryBib = p.bib_numbers[0] ?? "Photo";
+        const safeBib = primaryBib.replace(/[^a-zA-Z0-9_-]/g, "");
+        const unlocked = unlockedPhotoIds.includes(p.id);
+        const canFreeHiRes = Boolean(ev?.free_hires_download && p.original_path);
+        const isBaked = isBakedPreviewUrl(p.preview_url);
+        const diagonalLabel =
+          settings.brand_name.replace(/^team\s+/i, "").trim().toUpperCase() ||
+          "BICOLANO RUNNER";
+
+        try {
+          if (isLiveSupabase && (canFreeHiRes || (unlocked && p.original_path))) {
+            await triggerDirectDownload(
+              `/api/hires/download?photoId=${encodeURIComponent(p.id)}`,
+              `BicolanoRunner_Bib${safeBib}_HiRes_${i + 1}.jpg`
+            );
+          } else {
+            await downloadWatermarkedImage(
+              p.preview_url,
+              pgName,
+              `BicolanoRunner_Bib${safeBib}_${i + 1}.jpg`,
+              !unlocked && settings.watermark_enabled,
+              {
+                withDiagonalWatermark: true,
+                diagonalText: diagonalLabel,
+                eventName: ev?.watermark_text || ev?.name,
+                eventLogoUrl: ev?.watermark_logo_url,
+                alreadyBaked: isBaked
+              }
+            );
+          }
+          if (!unlocked) {
+            setPhotos((prev) =>
+              prev.map((item) =>
+                item.id === p.id
+                  ? { ...item, free_downloads: item.free_downloads + 1 }
+                  : item
+              )
+            );
+            setPhotoStats((prev) =>
+              prev.map((item) =>
+                item.id === p.id
+                  ? { ...item, free_downloads: item.free_downloads + 1 }
+                  : item
+              )
+            );
+            void recordPhotoDownload(p.id);
+          }
+          succeeded += 1;
+        } catch {
+          // Continue downloading remaining photos
+        }
+
+        setBulkProgress({ done: i + 1, total: filteredPhotos.length });
+        // Slight pause so mobile browsers don't drop back-to-back downloads
+        if (i < filteredPhotos.length - 1 && !cancelBulkRef.current) {
+          await new Promise((resolve) => setTimeout(resolve, 450));
+        }
+      }
+
+      if (cancelBulkRef.current) {
+        showToast(`Stopped after ${succeeded} photo(s).`);
+      } else {
+        showToast(
+          `Downloaded ${succeeded} photo${succeeded === 1 ? "" : "s"}! Support the crew via GCash below.`
+        );
+      }
+    } finally {
+      setBulkDownloading(false);
+    }
+  }
 
   const selectedEventObj =
     selectedEventId !== "all" ? eventById.get(selectedEventId) : undefined;
@@ -542,8 +679,8 @@ export function GalleryView() {
         )}
       </div>
 
-      {/* Dynamic Bib Race Bundle Callout */}
-      {exactBibMatches.length >= 2 && (
+      {/* Dynamic Bib Race Bundle Callout (only for paid, non-free-Hi-Res events) */}
+      {paidBundleMatches.length >= 2 && (
         <div
           className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           style={{
@@ -553,16 +690,19 @@ export function GalleryView() {
         >
           <div>
             <div className="text-sm sm:text-base font-bold">
-              Found {exactBibMatches.length} shots for Bib #{search.replace(/^#/, "")}
+              Found {paidBundleMatches.length} shots for Bib #{search.replace(/^#/, "")}
             </div>
             <p className="text-sm br-muted">
-              Open any matching photo to unlock all {exactBibMatches.length} High-Res originals for{" "}
+              Unlock all {paidBundleMatches.length} clean High-Res originals for{" "}
               {formatPeso(settings.bundle_price)}.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setActivePhoto(exactBibMatches[0])}
+            onClick={() => {
+              setModalInitialPaymentMode("bib_bundle");
+              setActivePhoto(paidBundleMatches[0]);
+            }}
             className="px-4 py-2.5 rounded-xl text-sm font-bold shrink-0 br-btn-gold br-tabular"
           >
             Unlock Bundle ({formatPeso(settings.bundle_price)})
@@ -634,11 +774,24 @@ export function GalleryView() {
       </div>
 
       {/* Gallery Grid */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-base sm:text-lg font-bold">Race Gallery</h2>
-        <span className="text-sm br-muted br-tabular">
-          {filteredPhotos.length} {filteredPhotos.length === 1 ? "photo" : "photos"}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h2 className="text-base sm:text-lg font-bold">Race Gallery</h2>
+          <span className="text-sm br-muted br-tabular">
+            {filteredPhotos.length} {filteredPhotos.length === 1 ? "photo" : "photos"}
+          </span>
+        </div>
+
+        {hasActiveFilter && filteredPhotos.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => setDownloadAllOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold br-btn-primary shrink-0 br-tabular"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span>Download All ({filteredPhotos.length})</span>
+          </button>
+        )}
       </div>
 
       {filteredPhotos.length === 0 ? (
@@ -758,6 +911,188 @@ export function GalleryView() {
         </div>
       )}
 
+      {downloadAllOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="download-all-title"
+        >
+          <div className="rounded-2xl border max-w-lg w-full overflow-hidden br-surface my-auto">
+            <div
+              className="p-4 border-b flex items-center justify-between gap-3"
+              style={{ borderColor: "var(--br-border)" }}
+            >
+              <div>
+                <h2 id="download-all-title" className="text-base font-bold">
+                  Download All {filteredPhotos.length} Photos
+                </h2>
+                <p className="text-xs br-muted mt-0.5">
+                  Saves matching photos one by one (Clean Hi-Res when free/unlocked).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (bulkDownloading) {
+                    cancelBulkRef.current = true;
+                  }
+                  setDownloadAllOpen(false);
+                }}
+                className="p-2 rounded-lg border shrink-0"
+                style={{
+                  backgroundColor: "var(--br-surface-2)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+                aria-label="Close download dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              {bulkDownloading ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-sm font-bold br-tabular">
+                    <span>
+                      Downloading {bulkProgress.done} of {bulkProgress.total}...
+                    </span>
+                    <span className="text-xs br-muted">
+                      {Math.round(
+                        (bulkProgress.done / Math.max(1, bulkProgress.total)) * 100
+                      )}
+                      %
+                    </span>
+                  </div>
+                  <div
+                    className="w-full h-2.5 rounded-full overflow-hidden"
+                    style={{ backgroundColor: "var(--br-surface-2)" }}
+                  >
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{
+                        width: `${Math.round(
+                          (bulkProgress.done / Math.max(1, bulkProgress.total)) * 100
+                        )}%`,
+                        backgroundColor: "var(--br-green)"
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cancelBulkRef.current = true;
+                    }}
+                    className="w-full py-2 rounded-xl border text-xs font-bold"
+                    style={{
+                      backgroundColor: "var(--br-surface-2)",
+                      borderColor: "var(--br-border)",
+                      color: "var(--br-text)"
+                    }}
+                  >
+                    Stop Downloads
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadAll()}
+                  className="w-full py-2.5 px-4 rounded-xl text-sm font-bold br-btn-primary inline-flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Start Downloading All ({filteredPhotos.length})</span>
+                </button>
+              )}
+
+              {/* Tip Photographer Option */}
+              {resultPhotographers.length > 0 && (
+                <div
+                  className="rounded-xl border p-3.5 space-y-3"
+                  style={{
+                    backgroundColor: "var(--br-bg)",
+                    borderColor: "var(--br-border)"
+                  }}
+                >
+                  <div>
+                    <div className="text-sm font-bold">
+                      Tip {resultPhotographers.length === 1 ? resultPhotographers[0].name : "the Crew"} via GCash
+                    </div>
+                    <p className="text-xs br-muted mt-0.5">
+                      Love your race shots? 100% of tips go directly to the photographer(s).
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {resultPhotographers.map((pg) => {
+                      const pgFirstPhoto = filteredPhotos.find(
+                        (p) => p.photographer_id === pg.id
+                      );
+                      return (
+                        <div
+                          key={pg.id}
+                          className="rounded-lg border p-3 flex items-center justify-between gap-3"
+                          style={{
+                            backgroundColor: "var(--br-card)",
+                            borderColor: "var(--br-border)"
+                          }}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold truncate">{pg.name}</div>
+                            <div className="text-xs br-muted truncate">
+                              GCash: {pg.gcash_number || settings.team_gcash_number}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const num = pg.gcash_number || settings.team_gcash_number;
+                                if (typeof navigator !== "undefined" && navigator.clipboard) {
+                                  void navigator.clipboard.writeText(num);
+                                }
+                                showToast(`Copied ${pg.name}'s GCash #: ${num}`);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
+                              style={{
+                                backgroundColor: "var(--br-surface-2)",
+                                borderColor: "var(--br-border)",
+                                color: "var(--br-text)"
+                              }}
+                            >
+                              Copy #
+                            </button>
+                            {pgFirstPhoto && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDownloadAllOpen(false);
+                                  setModalInitialPaymentMode("tip");
+                                  setActivePhoto(pgFirstPhoto);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-white"
+                                style={{ backgroundColor: "var(--br-green)" }}
+                              >
+                                Send Tip
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[11px] br-muted">
+                Tip: If your browser asks permission to download multiple files, tap{" "}
+                <strong className="font-semibold">Allow</strong>.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <PhotoModal
         photo={activePhoto}
         event={activePhoto ? eventById.get(activePhoto.event_id) : undefined}
@@ -766,7 +1101,29 @@ export function GalleryView() {
             ? photographerById.get(activePhoto.photographer_id)?.name ?? "Crew"
             : "Crew"
         }
-        onClose={() => setActivePhoto(null)}
+        initialPaymentMode={modalInitialPaymentMode}
+        currentIndex={activePhotoIndex >= 0 ? activePhotoIndex : undefined}
+        totalCount={filteredPhotos.length}
+        onPrev={
+          activePhotoIndex > 0
+            ? () => {
+                setModalInitialPaymentMode(null);
+                setActivePhoto(filteredPhotos[activePhotoIndex - 1]);
+              }
+            : undefined
+        }
+        onNext={
+          activePhotoIndex >= 0 && activePhotoIndex < filteredPhotos.length - 1
+            ? () => {
+                setModalInitialPaymentMode(null);
+                setActivePhoto(filteredPhotos[activePhotoIndex + 1]);
+              }
+            : undefined
+        }
+        onClose={() => {
+          setModalInitialPaymentMode(null);
+          setActivePhoto(null);
+        }}
       />
     </div>
   );

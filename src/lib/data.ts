@@ -20,18 +20,63 @@ import type {
   UnlockRequest
 } from "@/types/database";
 
-export const PHOTOS_PAGE_SIZE = 240;
+export const PHOTOS_PAGE_SIZE = 500;
+
+export interface PhotoStatRow {
+  id: string;
+  event_id: string;
+  photographer_id: string;
+  free_downloads: number;
+  votes: number;
+}
 
 export interface AppDataBundle {
   settings: AppSettings;
   photographers: Photographer[];
   events: RaceEvent[];
   photos: RacePhoto[];
+  photoStats: PhotoStatRow[];
   totalPhotosCount: number | null;
   hasMorePhotos: boolean;
   merch: MerchProduct[];
   clubs: RunningClub[];
   isLive: boolean;
+}
+
+export async function fetchAllPhotoStats(): Promise<PhotoStatRow[]> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) {
+    return DEMO_PHOTOS.map((p) => ({
+      id: p.id,
+      event_id: p.event_id,
+      photographer_id: p.photographer_id,
+      free_downloads: p.free_downloads,
+      votes: p.votes
+    }));
+  }
+
+  const all: PhotoStatRow[] = [];
+  const pageSize = 1000;
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("photos")
+      .select("id, event_id, photographer_id, free_downloads, votes")
+      .range(offset, offset + pageSize - 1);
+
+    if (error || !data || data.length === 0) {
+      break;
+    }
+
+    all.push(...(data as PhotoStatRow[]));
+    if (data.length < pageSize) {
+      break;
+    }
+    offset += pageSize;
+  }
+
+  return all;
 }
 
 export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
@@ -42,6 +87,13 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
       photographers: DEMO_PHOTOGRAPHERS,
       events: DEMO_EVENTS,
       photos: DEMO_PHOTOS,
+      photoStats: DEMO_PHOTOS.map((p) => ({
+        id: p.id,
+        event_id: p.event_id,
+        photographer_id: p.photographer_id,
+        free_downloads: p.free_downloads,
+        votes: p.votes
+      })),
       totalPhotosCount: DEMO_PHOTOS.length,
       hasMorePhotos: false,
       merch: DEMO_MERCH,
@@ -51,18 +103,20 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
   }
 
   try {
-    const [settingsRes, pgRes, evRes, phRes, merchRes, clubRes] = await Promise.all([
-      supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
-      supabase.from("photographers").select("*").order("created_at", { ascending: true }),
-      supabase.from("events").select("*").order("event_date", { ascending: false }),
-      supabase
-        .from("photos")
-        .select("*", { count: "exact" })
-        .order("created_at", { ascending: false })
-        .range(0, PHOTOS_PAGE_SIZE - 1),
-      supabase.from("merch_products").select("*").order("sort_order", { ascending: true }),
-      supabase.from("running_clubs").select("*").order("name", { ascending: true })
-    ]);
+    const [settingsRes, pgRes, evRes, phRes, merchRes, clubRes, statsRows] =
+      await Promise.all([
+        supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
+        supabase.from("photographers").select("*").order("created_at", { ascending: true }),
+        supabase.from("events").select("*").order("event_date", { ascending: false }),
+        supabase
+          .from("photos")
+          .select("*", { count: "exact" })
+          .order("created_at", { ascending: false })
+          .range(0, PHOTOS_PAGE_SIZE - 1),
+        supabase.from("merch_products").select("*").order("sort_order", { ascending: true }),
+        supabase.from("running_clubs").select("*").order("name", { ascending: true }),
+        fetchAllPhotoStats()
+      ]);
 
     const initialPhotos = (phRes.data as RacePhoto[] | null) ?? [];
     const totalCount = typeof phRes.count === "number" ? phRes.count : null;
@@ -80,6 +134,7 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
         ? (evRes.data as RaceEvent[])
         : DEMO_EVENTS,
       photos: initialPhotos,
+      photoStats: statsRows,
       totalPhotosCount: totalCount,
       hasMorePhotos: hasMore,
       merch: (merchRes.data as MerchProduct[] | null)?.length
@@ -96,6 +151,13 @@ export async function fetchInitialAppBundle(): Promise<AppDataBundle> {
       photographers: DEMO_PHOTOGRAPHERS,
       events: DEMO_EVENTS,
       photos: DEMO_PHOTOS,
+      photoStats: DEMO_PHOTOS.map((p) => ({
+        id: p.id,
+        event_id: p.event_id,
+        photographer_id: p.photographer_id,
+        free_downloads: p.free_downloads,
+        votes: p.votes
+      })),
       totalPhotosCount: DEMO_PHOTOS.length,
       hasMorePhotos: false,
       merch: DEMO_MERCH,
