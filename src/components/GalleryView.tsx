@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Camera } from "lucide-react";
+import { Camera, Upload } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import {
   formatPeso,
@@ -337,28 +337,62 @@ export function GalleryView() {
               <span className="block text-sm font-semibold mb-1.5">
                 Selfie Match (Private)
               </span>
-              <label
-                className={`w-full inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-bold cursor-pointer transition-colors ${
-                  selfieScanning ? "opacity-60 pointer-events-none" : ""
-                }`}
-                style={{
-                  backgroundColor:
-                    selfieMatches !== null ? "var(--br-green)" : "var(--br-surface-2)",
-                  borderColor:
-                    selfieMatches !== null ? "var(--br-green)" : "var(--br-border)",
-                  color: selfieMatches !== null ? "#FFFFFF" : "var(--br-text)"
-                }}
-              >
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>{selfieScanning ? "Scanning Face..." : "Find by Selfie"}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleSelfieUpload}
-                  disabled={selfieScanning}
-                />
-              </label>
+              {selfieScanning ? (
+                <div
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold opacity-70"
+                  style={{
+                    backgroundColor: "var(--br-surface-2)",
+                    borderColor: "var(--br-border)",
+                    color: "var(--br-text)"
+                  }}
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Scanning Face...</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <label
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap transition-colors"
+                    style={{
+                      backgroundColor:
+                        selfieMatches !== null ? "var(--br-green)" : "var(--br-surface-2)",
+                      borderColor:
+                        selfieMatches !== null ? "var(--br-green)" : "var(--br-border)",
+                      color: selfieMatches !== null ? "#FFFFFF" : "var(--br-text)"
+                    }}
+                  >
+                    <Camera className="w-4 h-4 shrink-0" />
+                    <span>Take Selfie</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      className="hidden"
+                      onChange={handleSelfieUpload}
+                      disabled={selfieScanning}
+                    />
+                  </label>
+
+                  <label
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap transition-colors"
+                    style={{
+                      backgroundColor: "var(--br-surface-2)",
+                      borderColor: "var(--br-border)",
+                      color: "var(--br-text)"
+                    }}
+                  >
+                    <Upload className="w-4 h-4 shrink-0" />
+                    <span>Upload</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleSelfieUpload}
+                      disabled={selfieScanning}
+                    />
+                  </label>
+                </div>
+              )}
             </div>
           </div>
 
