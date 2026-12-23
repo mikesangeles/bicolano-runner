@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
             {
               parts: [
                 {
-                  text: 'Extract ONLY visible runner race bib numbers printed on the runners\' bib tags (chest/torso/shorts). Ignore years like 2024, 2025, 2026, 2027, clock digits, and distance labels like 5K, 10K, 21K. Return strict JSON in the format {"bibs":["10196"]}.'
+                  text: 'Extract ONLY visible runner race bib numbers printed on the runners\' bib tags (chest/torso/shorts), including dashed/hyphenated formats like 60-22 or 60-45. Ignore years like 2024, 2025, 2026, 2027, clock digits, dates, and distance labels like 5K, 10K, 21K. Return strict JSON in the format {"bibs":["10196","60-22"]}.'
                 },
                 {
                   inlineData: {
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
         rawBibs = parsed.bibs;
       }
     } catch {
-      const matches = cleaned.match(/\b\d{2,6}\b/g) ?? [];
+      const matches = cleaned.match(/\b(?:\d{1,5}-\d{1,5}|\d{2,6})\b/g) ?? [];
       rawBibs = matches;
     }
 
@@ -211,7 +211,7 @@ export async function POST(request: NextRequest) {
       new Set(
         rawBibs
           .map((item) => String(item).replace(/^#/, "").trim())
-          .filter((val) => /^\d{2,6}$/.test(val) && !yearNoise.has(val))
+          .filter((val) => /^(?:\d{2,6}|\d{1,5}-\d{1,5})$/.test(val) && !yearNoise.has(val))
       )
     ).slice(0, 8);
 
