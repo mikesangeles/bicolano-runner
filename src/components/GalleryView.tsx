@@ -227,19 +227,6 @@ export function GalleryView() {
     return map;
   }, [photographers]);
 
-  const quickBibs = useMemo(() => {
-    const seen = new Set<string>();
-    for (const p of photos) {
-      if (eventById.get(p.event_id)?.status === "archived") continue;
-      for (const b of p.bib_numbers) {
-        seen.add(b);
-        if (seen.size >= 4) break;
-      }
-      if (seen.size >= 4) break;
-    }
-    return Array.from(seen);
-  }, [photos, eventById]);
-
   const baseFilteredPhotos = useMemo(() => {
     const q = search.trim().replace(/^#/, "").toLowerCase();
     return photos.filter((p) => {
@@ -951,30 +938,6 @@ export function GalleryView() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs sm:text-sm font-medium br-muted">Quick-tap bib:</span>
-          {quickBibs.map((bib) => (
-            <button
-              key={bib}
-              type="button"
-              onClick={() => {
-                setSearch(bib);
-                setSelectedEventId("all");
-                setSelectedPhotographerId("all");
-                clearSelfieFilter();
-              }}
-              className="px-3 py-1 rounded-lg border text-xs sm:text-sm font-bold br-tabular transition-colors"
-              style={{
-                backgroundColor: "var(--br-surface-2)",
-                borderColor: "var(--br-border)",
-                color: "var(--br-text)"
-              }}
-            >
-              #{bib}
-            </button>
-          ))}
-        </div>
-
         {selectedEventObj?.co_sponsor_logo_url && (
           <div
             className="flex items-center gap-3 pt-3 border-t text-xs br-muted"
@@ -1330,9 +1293,7 @@ export function GalleryView() {
         <div className="rounded-2xl border p-8 text-center space-y-2 br-surface-flat">
           <div className="text-sm font-bold">No photos matched that search</div>
           <p className="text-sm br-muted">
-            {quickBibs.length
-              ? `Try searching bib ${quickBibs.map((b) => `#${b}`).join(", ")}, or clear your filters.`
-              : "Try a different bib number, photographer, or clear your filters."}
+            Try a different bib number, photographer, or clear your filters.
           </p>
         </div>
       ) : (
