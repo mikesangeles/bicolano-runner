@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Share2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import {
   formatPeso,
@@ -677,6 +677,26 @@ export function PhotoModal({
                   Vote ({photo.votes})
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const shareUrl = `${window.location.origin}/?photo=${encodeURIComponent(photo.id)}`;
+                  if (typeof navigator !== "undefined" && navigator.clipboard) {
+                    void navigator.clipboard.writeText(shareUrl);
+                  }
+                  showToast("Vote link copied! Paste in your club GC or FB to get votes.");
+                }}
+                className="w-full py-2 px-3 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                style={{
+                  backgroundColor: "var(--br-bg)",
+                  borderColor: "var(--br-border)",
+                  color: "var(--br-text)"
+                }}
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Copy Share Link for Votes</span>
+              </button>
             </div>
 
             {/* Hybrid GCash Panel */}
