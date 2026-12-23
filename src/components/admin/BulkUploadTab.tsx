@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { uploadFileToBucket } from "@/lib/data";
-import { extractFaceDescriptors } from "@/lib/face-recognition";
+import { extractFaceDescriptors, preloadFaceModels } from "@/lib/face-recognition";
 import {
   detectBibNumbersSmart,
   generateCleanHiResBlob,
@@ -48,6 +48,7 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
   const [includeDiagonalWm, setIncludeDiagonalWm] = useState<boolean>(true);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [publishing, setPublishing] = useState<boolean>(false);
+  const [faceModelFailed, setFaceModelFailed] = useState<boolean>(false);
 
   const diagonalLabel =
     settings.brand_name.replace(/^team\s+/i, "").trim().toUpperCase() ||
@@ -97,13 +98,31 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
       ? (await supabase.auth.getSession()).data.session?.access_token ?? null
       : null;
 
-    if (runOcr || runFaceIndex) {
+    let canScanFaces = runFaceIndex;
+    if (runFaceIndex) {
+      const loaded = await preloadFaceModels();
+      if (!loaded) {
+        canScanFaces = false;
+        setFaceModelFailed(true);
+        const ids = new Set(initial.map((item) => item.id));
+        setStaged((prev) =>
+          prev.map((row) => (ids.has(row.id) ? { ...row, faceStatus: "done" } : row))
+        );
+        showToast(
+          "Face detection model could not load. Check your connection or scan later in Manage Photos."
+        );
+      } else {
+        setFaceModelFailed(false);
+      }
+    }
+
+    if (runOcr || canScanFaces) {
       for (const item of initial) {
         const [ocrResult, facesResult] = await Promise.all([
           runOcr
             ? detectBibNumbersSmart(item.file, sessionToken)
             : Promise.resolve(null),
-          runFaceIndex
+          canScanFaces
             ? extractFaceDescriptors(item.file)
             : Promise.resolve(null)
         ]);
@@ -173,6 +192,15 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
 
   async function handlePublishBatch() {
     if (!staged.length || !effectiveEventId || publishing) return;
+    const stillScanning = staged.filter(
+      (item) => item.ocrStatus === "scanning" || item.faceStatus === "scanning"
+    ).length;
+    if (stillScanning > 0 && typeof window !== "undefined") {
+      const proceed = window.confirm(
+        `${stillScanning} photo(s) are still scanning for bibs or faces. Publishing now will skip unfinished scans for those photos. Publish anyway?`
+      );
+      if (!proceed) return;
+    }
     setPublishing(true);
 
     try {
@@ -449,7 +477,13 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
         </label>
       </div>
 
-      {staged.length > 0 && (
+      {staged.length > 0 && (() => {
+        const scanningFacesCount = staged.filter((item) => item.faceStatus === "scanning").length;
+        const scanningBibsCount = staged.filter((item) => item.ocrStatus === "scanning").length;
+        const stillScanningCount = staged.filter(
+          (item) => item.ocrStatus === "scanning" || item.faceStatus === "scanning"
+        ).length;
+        return (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold">Staged Batch ({staged.length} photos)</h3>
@@ -459,9 +493,43 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
               onClick={handlePublishBatch}
               className="px-4 py-2 rounded-xl text-sm font-bold br-btn-primary disabled:opacity-60"
             >
-              {publishing ? "Uploading & Publishing..." : `Publish ${staged.length} Photos`}
+              {publishing
+                ? "Uploading & Publishing..."
+                : stillScanningCount > 0
+                ? `Publish ${staged.length} Photos (${stillScanningCount} scanning...)`
+                : `Publish ${staged.length} Photos`}
             </button>
           </div>
+
+          {faceModelFailed && (
+            <div
+              className="rounded-xl border px-3.5 py-2.5 text-xs font-medium"
+              style={{
+                backgroundColor: "var(--br-gold-bg, rgba(245, 158, 11, 0.12))",
+                borderColor: "var(--br-gold-text, #d97706)",
+                color: "var(--br-text)"
+              }}
+            >
+              Face detection model could not load from the CDN (slow/blocked connection). You can
+              still publish now and run <strong>Scan Unindexed Faces</strong> later in Manage Photos.
+            </div>
+          )}
+
+          {stillScanningCount > 0 && (
+            <div
+              className="rounded-xl border px-3.5 py-2.5 text-xs font-medium"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              Still scanning {stillScanningCount} photo{stillScanningCount === 1 ? "" : "s"} (
+              {scanningBibsCount} bib{scanningBibsCount === 1 ? "" : "s"} · {scanningFacesCount}{" "}
+              face{scanningFacesCount === 1 ? "" : "s"}). Wait for scanning to finish before
+              publishing so Selfie Search indexes every photo.
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {staged.map((item) => {
@@ -546,7 +614,8 @@ export function BulkUploadTab({ currentCrew }: { currentCrew: Photographer }) {
             })}
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
