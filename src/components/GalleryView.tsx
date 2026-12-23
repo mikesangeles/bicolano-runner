@@ -389,7 +389,7 @@ export function GalleryView() {
         photographer_name: pg?.name ?? null,
         photographer_handle: pg?.handle ?? null,
         votes: p.votes,
-        created_at: p.created_at
+        created_at: p.created_at ?? ""
       });
     }
 
@@ -423,7 +423,7 @@ export function GalleryView() {
             photographer_name: photographerById.get(fallbackTop.photographer_id)?.name ?? null,
             photographer_handle: photographerById.get(fallbackTop.photographer_id)?.handle ?? null,
             votes: fallbackTop.votes,
-            created_at: fallbackTop.created_at
+            created_at: fallbackTop.created_at ?? ""
           }
         : null);
 
