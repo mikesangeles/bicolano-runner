@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { uploadFileToBucket } from "@/lib/data";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import type { AppSettings } from "@/types/database";
 
 export function SettingsTab() {
   const { settings, setSettings, isLiveSupabase, showToast } = useApp();
@@ -25,6 +26,26 @@ export function SettingsTab() {
     sponsor_code: settings.sponsor_code,
     sponsor_active: settings.sponsor_active
   });
+
+  useEffect(() => {
+    setForm({
+      brand_name: settings.brand_name,
+      slogan: settings.slogan,
+      watermark_enabled: settings.watermark_enabled,
+      auto_archive_days: settings.auto_archive_days,
+      team_gcash_name: settings.team_gcash_name,
+      team_gcash_number: settings.team_gcash_number,
+      tip_presets_text: settings.tip_presets.join(", "),
+      high_res_price: settings.high_res_price,
+      bundle_price: settings.bundle_price,
+      delivery_fee: settings.delivery_fee,
+      free_shipping_min: settings.free_shipping_min,
+      sponsor_title: settings.sponsor_title,
+      sponsor_body: settings.sponsor_body,
+      sponsor_code: settings.sponsor_code,
+      sponsor_active: settings.sponsor_active
+    });
+  }, [settings]);
 
   const [teamQrFile, setTeamQrFile] = useState<File | null>(null);
   const [removeTeamQr, setRemoveTeamQr] = useState<boolean>(false);
@@ -73,18 +94,26 @@ export function SettingsTab() {
         sponsor_title: form.sponsor_title.trim(),
         sponsor_body: form.sponsor_body.trim(),
         sponsor_code: form.sponsor_code.trim(),
-        sponsor_active: form.sponsor_active
+        sponsor_active: Boolean(form.sponsor_active)
       };
 
       if (supabase && isLiveSupabase) {
-        const { error } = await supabase
+        const { data: savedRow, error } = await supabase
           .from("app_settings")
-          .update(patch)
-          .eq("id", 1);
+          .upsert({ id: 1, ...patch }, { onConflict: "id" })
+          .select("*")
+          .single();
         if (error) throw new Error(error.message);
+        if (!savedRow) {
+          throw new Error(
+            "Settings were not saved. Make sure you are signed in as Super Admin."
+          );
+        }
+        setSettings((prev) => ({ ...prev, ...(savedRow as AppSettings) }));
+      } else {
+        setSettings((prev) => ({ ...prev, ...patch }));
       }
 
-      setSettings((prev) => ({ ...prev, ...patch }));
       setTeamQrFile(null);
       setRemoveTeamQr(false);
       showToast("App settings, pricing, and sponsor controls saved!");
