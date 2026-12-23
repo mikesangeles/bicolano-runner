@@ -969,6 +969,9 @@ export function GalleryView() {
                         {spotlightPg?.handle ? ` (${spotlightPg.handle})` : ""}
                       </button>
                     </div>
+                    <div className="text-[11px] br-muted mt-0.5">
+                      Weekly cutoff: <span className="font-semibold">Sunday, 8:00 PM PHT</span>
+                    </div>
                   </div>
                 </div>
                 <button
@@ -1083,8 +1086,8 @@ export function GalleryView() {
                         );
                       })}
                       <p className="text-[11px] br-muted pt-1">
-                        Preliminary live standings · Final winner verified weekly by Team Bicolano
-                        Runner before announcement.
+                        Preliminary live standings · Cutoff every Sunday 8:00 PM PHT · Final winner
+                        verified by Team Bicolano Runner before announcement.
                       </p>
                     </div>
                   )}
