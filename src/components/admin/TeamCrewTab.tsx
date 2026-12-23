@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { formatPeso, uploadFileToBucket } from "@/lib/data";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { RotwValidationCard } from "@/components/admin/RotwValidationCard";
 import type { Photographer, PhotographerRole } from "@/types/database";
 
 interface IssuedCredentials {
@@ -960,6 +961,9 @@ export function TeamCrewTab({ currentCrew }: { currentCrew: Photographer }) {
           </div>
         </div>
       )}
+
+      {/* Runner of the Week Verification & Official Winner Announcement */}
+      <RotwValidationCard />
 
       {/* Crew Roster Table */}
       <div className="rounded-2xl border p-5 space-y-4 br-surface-flat">

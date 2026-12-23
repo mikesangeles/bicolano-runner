@@ -15,6 +15,48 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { RaceEvent, RacePhoto, UnlockRequest } from "@/types/database";
 
 const STORAGE_APPROVED_REFS_KEY = "br_approved_refs_v1";
+const STORAGE_VOTER_DEVICE_KEY = "br_voter_device_id_v1";
+const STORAGE_VOTED_PHOTOS_KEY = "br_voted_photos_v1";
+
+function getVoterDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(STORAGE_VOTER_DEVICE_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `br-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(STORAGE_VOTER_DEVICE_KEY, generated);
+    return generated;
+  } catch {
+    return "";
+  }
+}
+
+function hasVotedPhotoLocal(photoId: string): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_VOTED_PHOTOS_KEY);
+    if (!raw) return false;
+    const arr = JSON.parse(raw) as string[];
+    return Array.isArray(arr) && arr.includes(photoId);
+  } catch {
+    return false;
+  }
+}
+
+function markVotedPhotoLocal(photoId: string) {
+  try {
+    const raw = localStorage.getItem(STORAGE_VOTED_PHOTOS_KEY);
+    const arr = raw ? (JSON.parse(raw) as string[]) : [];
+    const next = Array.isArray(arr) ? arr : [];
+    if (!next.includes(photoId)) {
+      next.push(photoId);
+      localStorage.setItem(STORAGE_VOTED_PHOTOS_KEY, JSON.stringify(next.slice(-500)));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function getStoredRefForPhoto(photoId: string): string | undefined {
   try {
@@ -100,12 +142,17 @@ export function PhotoModal({
   const [zoomOrigin, setZoomOrigin] = useState<{ x: number; y: number }>({ x: 50, y: 35 });
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Verified 1-vote-per-device state
+  const [voting, setVoting] = useState<boolean>(false);
+  const [hasVoted, setHasVoted] = useState<boolean>(false);
+
   useEffect(() => {
     setZoomed(false);
     setPressZooming(false);
     setZoomOrigin({ x: 50, y: 35 });
     setShowRefUnlock(false);
     setVerifyRefInput("");
+    setHasVoted(photo ? hasVotedPhotoLocal(photo.id) : false);
     if (photo && initialPaymentMode) {
       setPaymentMode(initialPaymentMode);
       setSelectedAmount(
@@ -311,21 +358,110 @@ export function PhotoModal({
   }
 
   async function handleVote() {
-    if (!photo) return;
-    setPhotos((prev) =>
-      prev.map((item) =>
-        item.id === photo.id ? { ...item, votes: item.votes + 1 } : item
-      )
-    );
-    const updated = await recordPhotoVote(photo.id);
-    if (typeof updated === "number") {
+    if (!photo || voting) return;
+    if (hasVoted) {
+      showToast("You already voted for this photo.");
+      return;
+    }
+
+    setVoting(true);
+    try {
+      if (!isLiveSupabase) {
+        markVotedPhotoLocal(photo.id);
+        setHasVoted(true);
+        setPhotos((prev) =>
+          prev.map((item) =>
+            item.id === photo.id ? { ...item, votes: item.votes + 1 } : item
+          )
+        );
+        setPhotoStats((prev) =>
+          prev.map((item) =>
+            item.id === photo.id ? { ...item, votes: item.votes + 1 } : item
+          )
+        );
+        showToast(`Demo: Voted for Bib #${primaryBib}!`);
+        return;
+      }
+
+      const deviceId = getVoterDeviceId();
+      const res = await fetch("/api/photos/vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ photoId: photo.id, deviceId })
+      });
+
+      const payload = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        alreadyVoted?: boolean;
+        needsMigration?: boolean;
+        votes?: number;
+        error?: string;
+      } | null;
+
+      if (payload?.needsMigration) {
+        // Graceful fallback before migration 005 is run in Supabase
+        markVotedPhotoLocal(photo.id);
+        setHasVoted(true);
+        const updated = await recordPhotoVote(photo.id);
+        if (typeof updated === "number") {
+          setPhotos((prev) =>
+            prev.map((item) =>
+              item.id === photo.id ? { ...item, votes: updated } : item
+            )
+          );
+          setPhotoStats((prev) =>
+            prev.map((item) =>
+              item.id === photo.id ? { ...item, votes: updated } : item
+            )
+          );
+        }
+        showToast(`Voted for Bib #${primaryBib}! (1 vote per device)`);
+        return;
+      }
+
+      if (payload?.alreadyVoted) {
+        markVotedPhotoLocal(photo.id);
+        setHasVoted(true);
+        if (typeof payload.votes === "number") {
+          setPhotos((prev) =>
+            prev.map((item) =>
+              item.id === photo.id ? { ...item, votes: payload.votes as number } : item
+            )
+          );
+          setPhotoStats((prev) =>
+            prev.map((item) =>
+              item.id === photo.id ? { ...item, votes: payload.votes as number } : item
+            )
+          );
+        }
+        showToast("You already voted for this photo.");
+        return;
+      }
+
+      if (!res.ok || !payload?.ok) {
+        showToast(payload?.error || "Could not record vote right now.");
+        return;
+      }
+
+      markVotedPhotoLocal(photo.id);
+      setHasVoted(true);
+      const nextVotes = typeof payload.votes === "number" ? payload.votes : photo.votes + 1;
       setPhotos((prev) =>
         prev.map((item) =>
-          item.id === photo.id ? { ...item, votes: updated } : item
+          item.id === photo.id ? { ...item, votes: nextVotes } : item
         )
       );
+      setPhotoStats((prev) =>
+        prev.map((item) =>
+          item.id === photo.id ? { ...item, votes: nextVotes } : item
+        )
+      );
+      showToast(`Verified vote recorded for Bib #${primaryBib}!`);
+    } catch {
+      showToast("Could not record vote right now. Please try again.");
+    } finally {
+      setVoting(false);
     }
-    showToast(`Voted for Bib #${primaryBib} in Runner of the Week!`);
   }
 
   function openPayment(mode: "tip" | "single_high_res" | "bib_bundle", amount: number) {
@@ -666,15 +802,20 @@ export function PhotoModal({
                 </button>
                 <button
                   type="button"
+                  disabled={voting || hasVoted}
                   onClick={handleVote}
-                  className="py-2 px-3 rounded-xl border text-sm font-semibold br-tabular transition-colors"
+                  className="py-2 px-3 rounded-xl border text-sm font-semibold br-tabular transition-colors disabled:opacity-75"
                   style={{
-                    backgroundColor: "var(--br-surface-2)",
-                    borderColor: "var(--br-border)",
-                    color: "var(--br-text)"
+                    backgroundColor: hasVoted ? "var(--br-green)" : "var(--br-surface-2)",
+                    borderColor: hasVoted ? "var(--br-green)" : "var(--br-border)",
+                    color: hasVoted ? "#FFFFFF" : "var(--br-text)"
                   }}
                 >
-                  Vote ({photo.votes})
+                  {voting
+                    ? "Voting..."
+                    : hasVoted
+                    ? `Voted ✓ (${photo.votes})`
+                    : `Vote (${photo.votes})`}
                 </button>
               </div>
 
