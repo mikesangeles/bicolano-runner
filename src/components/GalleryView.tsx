@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Download, Upload, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import {
+  fetchPhotoById,
   formatPeso,
   getThumbUrl,
   isBakedPreviewUrl,
@@ -105,9 +106,19 @@ export function GalleryView() {
     const found = photos.find((p) => p.id === photoParam);
     if (found) {
       handledDeepLinkRef.current = true;
+      setModalInitialPaymentMode(null);
       setActivePhoto(found);
+      return;
     }
-  }, [photos]);
+    handledDeepLinkRef.current = true;
+    void fetchPhotoById(photoParam).then((fetched) => {
+      if (fetched) {
+        mergePhotos([fetched]);
+        setModalInitialPaymentMode(null);
+        setActivePhoto(fetched);
+      }
+    });
+  }, [photos, mergePhotos]);
 
   useEffect(() => {
     return () => {
@@ -836,12 +847,20 @@ export function GalleryView() {
           </div>
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               const target = photos.find((p) => p.id === officialWinner.photo_id);
               if (target) {
+                setModalInitialPaymentMode(null);
                 setActivePhoto(target);
+                return;
+              }
+              const fetched = await fetchPhotoById(officialWinner.photo_id);
+              if (fetched) {
+                mergePhotos([fetched]);
+                setModalInitialPaymentMode(null);
+                setActivePhoto(fetched);
               } else {
-                window.location.href = `/?photo=${encodeURIComponent(officialWinner.photo_id)}`;
+                showToast("Winning photo could not be found (it may have been deleted).");
               }
             }}
             className="px-4 py-2.5 rounded-xl text-sm font-bold shrink-0 br-btn-gold"
