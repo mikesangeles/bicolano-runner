@@ -60,6 +60,39 @@ export function GalleryView() {
   const [selfieScanning, setSelfieScanning] = useState<boolean>(false);
   const [selfieMatches, setSelfieMatches] = useState<FaceMatchResult[] | null>(null);
 
+  const [officialWinner, setOfficialWinner] = useState<{
+    id: string;
+    week_start: string;
+    week_end: string;
+    photo_id: string;
+    bib_number: string;
+    verified_votes: number;
+    validated_by: string | null;
+    validated_at: string | null;
+    photo_preview_url: string | null;
+    event_name: string | null;
+    photographer_name: string | null;
+    photographer_handle: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isLiveSupabase) return;
+    let cancelled = false;
+    fetch("/api/rotw/winners")
+      .then((res) => res.json())
+      .then((payload: { ok?: boolean; officialWinner?: typeof officialWinner }) => {
+        if (!cancelled && payload?.ok && payload.officialWinner) {
+          setOfficialWinner(payload.officialWinner);
+        }
+      })
+      .catch(() => {
+        // Silently ignore if migration 005 has not been applied yet
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLiveSupabase]);
+
   const handledDeepLinkRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -747,6 +780,73 @@ export function GalleryView() {
             className="px-4 py-2.5 rounded-xl text-sm font-bold shrink-0 br-btn-gold br-tabular"
           >
             Unlock Bundle ({formatPeso(settings.bundle_price)})
+          </button>
+        </div>
+      )}
+
+      {/* Official Validated Runner of the Week Winner Announcement */}
+      {officialWinner && (
+        <div
+          className="rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          style={{
+            backgroundColor: "var(--br-card)",
+            borderColor: "var(--br-gold)"
+          }}
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            {officialWinner.photo_preview_url && (
+              <img
+                src={getThumbUrl(officialWinner.photo_preview_url)}
+                alt={`Official Runner of the Week Bib ${officialWinner.bib_number}`}
+                className="w-16 h-20 rounded-xl object-cover object-top shrink-0 border"
+                style={{ borderColor: "var(--br-gold)" }}
+              />
+            )}
+            <div className="min-w-0 space-y-0.5">
+              <div
+                className="text-xs font-extrabold tracking-wide uppercase"
+                style={{ color: "var(--br-gold-text)" }}
+              >
+                Official Runner of the Week · Verified ✓
+              </div>
+              <div className="text-base sm:text-lg font-extrabold truncate">
+                Bib #{officialWinner.bib_number}
+                {officialWinner.event_name ? ` · ${officialWinner.event_name}` : ""}
+              </div>
+              <div className="text-xs sm:text-sm br-muted br-tabular">
+                <strong className="font-bold" style={{ color: "var(--br-green-text)" }}>
+                  {officialWinner.verified_votes} verified{" "}
+                  {officialWinner.verified_votes === 1 ? "vote" : "votes"}
+                </strong>
+                {officialWinner.photographer_name
+                  ? ` · Shot by ${officialWinner.photographer_name}${
+                      officialWinner.photographer_handle
+                        ? ` (${officialWinner.photographer_handle})`
+                        : ""
+                    }`
+                  : ""}
+              </div>
+              <div className="text-[11px] br-muted">
+                Week {officialWinner.week_start} to {officialWinner.week_end}
+                {officialWinner.validated_by
+                  ? ` · Validated by ${officialWinner.validated_by}`
+                  : ""}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const target = photos.find((p) => p.id === officialWinner.photo_id);
+              if (target) {
+                setActivePhoto(target);
+              } else {
+                window.location.href = `/?photo=${encodeURIComponent(officialWinner.photo_id)}`;
+              }
+            }}
+            className="px-4 py-2.5 rounded-xl text-sm font-bold shrink-0 br-btn-gold"
+          >
+            View Winner
           </button>
         </div>
       )}
