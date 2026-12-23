@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Download, Upload, X } from "lucide-react";
+import { Camera, ChevronDown, ChevronUp, Download, Trophy, Upload, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import {
   fetchPhotoById,
@@ -75,6 +75,7 @@ export function GalleryView() {
     photographer_name: string | null;
     photographer_handle: string | null;
   } | null>(null);
+  const [leaderboardOpen, setLeaderboardOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (!isLiveSupabase) return;
@@ -290,13 +291,35 @@ export function GalleryView() {
       return Number.isFinite(ts) && ts >= sevenDaysAgo;
     });
 
-    if (recent.length > 0) {
-      const topRecent = [...recent].sort((a, b) => b.votes - a.votes)[0];
-      return { photo: topRecent, isWeekly: true };
-    }
+    const isWeekly = recent.length > 0;
+    const pool = isWeekly ? recent : active;
+    const sorted = [...pool].sort((a, b) => {
+      if (b.votes !== a.votes) return b.votes - a.votes;
+      const aTs = a.created_at ? Date.parse(a.created_at) : 0;
+      const bTs = b.created_at ? Date.parse(b.created_at) : 0;
+      return bTs - aTs;
+    });
 
-    const topAllTime = [...active].sort((a, b) => b.votes - a.votes)[0];
-    return { photo: topAllTime, isWeekly: false };
+    const topPhoto = sorted[0];
+    const votedTop = sorted.filter((p) => p.votes > 0).slice(0, 5);
+    const topVotes = votedTop[0]?.votes ?? 0;
+    const firstPlaceCount = votedTop.filter((p) => p.votes === topVotes).length;
+
+    const leaderboard = votedTop.map((photo, index) => {
+      const rank =
+        index > 0 && votedTop[index - 1].votes === photo.votes
+          ? votedTop.findIndex((p) => p.votes === photo.votes) + 1
+          : index + 1;
+      const gapToFirst = Math.max(0, topVotes - photo.votes);
+      return {
+        photo,
+        rank,
+        gapToFirst,
+        isTiedForFirst: topVotes > 0 && photo.votes === topVotes && firstPlaceCount > 1
+      };
+    });
+
+    return { photo: topPhoto, isWeekly, leaderboard };
   }, [photos, eventById]);
 
   const runnerOfWeek = runnerOfWeekInfo?.photo ?? null;
@@ -901,56 +924,172 @@ export function GalleryView() {
 
         {runnerOfWeek && runnerOfWeekInfo && (() => {
           const spotlightPg = photographerById.get(runnerOfWeek.photographer_id);
+          const leaderboard = runnerOfWeekInfo.leaderboard;
+          const showLeaderboardToggle = leaderboard.length >= 2;
           return (
-            <div className="rounded-2xl border p-4 flex items-center justify-between gap-4 br-surface-flat">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <img
-                  src={getThumbUrl(runnerOfWeek.preview_url)}
-                  alt={`Runner of the Week Bib ${runnerOfWeek.bib_numbers[0] ?? ""}`}
-                  loading="lazy"
-                  className="w-14 h-16 rounded-xl object-cover object-top shrink-0 border"
-                  style={{ borderColor: "var(--br-border)" }}
-                />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold" style={{ color: "var(--br-gold-text)" }}>
-                    {runnerOfWeekInfo.isWeekly
-                      ? "Runner of the Week · Last 7 Days"
-                      : "Top Voted Photo"}{" "}
-                    · <span className="br-tabular">{runnerOfWeek.votes}</span> votes
-                  </div>
-                  <div className="text-sm sm:text-base font-bold truncate">
-                    Bib #{runnerOfWeek.bib_numbers[0] ?? "0000"} at{" "}
-                    {eventById.get(runnerOfWeek.event_id)?.name ?? "Race Event"}
-                  </div>
-                  <div className="text-xs sm:text-sm br-muted truncate">
-                    Shot by{" "}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedPhotographerId(runnerOfWeek.photographer_id);
-                        setSelectedEventId("all");
-                        setSearch("");
-                        clearSelfieFilter();
-                        showToast(
-                          `Showing photos by ${spotlightPg?.name ?? "Crew"}`
-                        );
-                      }}
-                      className="font-semibold hover:underline"
-                      style={{ color: "var(--br-text)" }}
-                    >
-                      {spotlightPg?.name ?? "Crew"}
-                      {spotlightPg?.handle ? ` (${spotlightPg.handle})` : ""}
-                    </button>
+            <div className="rounded-2xl border p-4 space-y-3 br-surface-flat">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <img
+                    src={getThumbUrl(runnerOfWeek.preview_url)}
+                    alt={`Runner of the Week Bib ${runnerOfWeek.bib_numbers[0] ?? ""}`}
+                    loading="lazy"
+                    className="w-14 h-16 rounded-xl object-cover object-top shrink-0 border"
+                    style={{ borderColor: "var(--br-border)" }}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold" style={{ color: "var(--br-gold-text)" }}>
+                      {runnerOfWeekInfo.isWeekly
+                        ? "Runner of the Week · Last 7 Days"
+                        : "Top Voted Photo"}{" "}
+                      · <span className="br-tabular">{runnerOfWeek.votes}</span>{" "}
+                      {runnerOfWeek.votes === 1 ? "vote" : "votes"}
+                    </div>
+                    <div className="text-sm sm:text-base font-bold truncate">
+                      Bib #{runnerOfWeek.bib_numbers[0] ?? "0000"} at{" "}
+                      {eventById.get(runnerOfWeek.event_id)?.name ?? "Race Event"}
+                    </div>
+                    <div className="text-xs sm:text-sm br-muted truncate">
+                      Shot by{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPhotographerId(runnerOfWeek.photographer_id);
+                          setSelectedEventId("all");
+                          setSearch("");
+                          clearSelfieFilter();
+                          showToast(
+                            `Showing photos by ${spotlightPg?.name ?? "Crew"}`
+                          );
+                        }}
+                        className="font-semibold hover:underline"
+                        style={{ color: "var(--br-text)" }}
+                      >
+                        {spotlightPg?.name ?? "Crew"}
+                        {spotlightPg?.handle ? ` (${spotlightPg.handle})` : ""}
+                      </button>
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalInitialPaymentMode(null);
+                    setActivePhoto(runnerOfWeek);
+                  }}
+                  className="px-3.5 py-2 rounded-xl text-sm font-bold shrink-0 br-btn-primary"
+                >
+                  View &amp; Vote
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActivePhoto(runnerOfWeek)}
-                className="px-3.5 py-2 rounded-xl text-sm font-bold shrink-0 br-btn-primary"
-              >
-                View &amp; Vote
-              </button>
+
+              {showLeaderboardToggle && (
+                <div className="pt-2 border-t" style={{ borderColor: "var(--br-border)" }}>
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardOpen((prev) => !prev)}
+                    aria-expanded={leaderboardOpen}
+                    className="w-full flex items-center justify-between gap-2 text-xs font-semibold py-1 hover:opacity-80 transition-opacity"
+                    style={{ color: "var(--br-text)" }}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--br-gold-text)" }} />
+                      <span>
+                        Live Leaderboard (Top {leaderboard.length})
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 br-muted">
+                      <span>{leaderboardOpen ? "Hide" : "View standings"}</span>
+                      {leaderboardOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  {leaderboardOpen && (
+                    <div className="mt-2 space-y-1.5">
+                      {leaderboard.map((entry) => {
+                        const pg = photographerById.get(entry.photo.photographer_id);
+                        const gapLabel = entry.isTiedForFirst
+                          ? "Tied for #1"
+                          : entry.gapToFirst === 0
+                            ? "Leading"
+                            : entry.gapToFirst === 1
+                              ? "1 vote to #1"
+                              : `${entry.gapToFirst} votes to #1`;
+
+                        return (
+                          <div
+                            key={entry.photo.id}
+                            className="flex items-center justify-between gap-2.5 rounded-xl border px-2.5 py-2"
+                            style={{
+                              backgroundColor: "var(--br-surface-2)",
+                              borderColor: "var(--br-border)"
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalInitialPaymentMode(null);
+                                setActivePhoto(entry.photo);
+                              }}
+                              className="flex items-center gap-2.5 min-w-0 text-left flex-1 hover:opacity-90 transition-opacity"
+                            >
+                              <span
+                                className="w-6 text-xs font-bold shrink-0 br-tabular"
+                                style={{
+                                  color: entry.rank === 1 ? "var(--br-gold-text)" : "var(--br-muted)"
+                                }}
+                              >
+                                #{entry.rank}
+                              </span>
+                              <img
+                                src={getThumbUrl(entry.photo.preview_url)}
+                                alt={`Bib ${entry.photo.bib_numbers[0] ?? ""}`}
+                                loading="lazy"
+                                className="w-8 h-9 rounded-lg object-cover object-top shrink-0 border"
+                                style={{ borderColor: "var(--br-border)" }}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold truncate">
+                                  Bib #{entry.photo.bib_numbers[0] ?? "0000"}
+                                </div>
+                                <div className="text-[11px] br-muted truncate">
+                                  {pg?.name ?? "Crew"}
+                                  {pg?.handle ? ` (${pg.handle})` : ""}
+                                </div>
+                              </div>
+                            </button>
+
+                            <div className="text-right shrink-0">
+                              <div className="text-xs font-bold br-tabular">
+                                {entry.photo.votes} {entry.photo.votes === 1 ? "vote" : "votes"}
+                              </div>
+                              <div
+                                className="text-[11px] font-medium br-tabular"
+                                style={{
+                                  color:
+                                    entry.gapToFirst === 0
+                                      ? "var(--br-gold-text)"
+                                      : "var(--br-muted)"
+                                }}
+                              >
+                                {gapLabel}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <p className="text-[11px] br-muted pt-1">
+                        Preliminary live standings · Final winner verified weekly by Team Bicolano
+                        Runner before announcement.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           );
         })()}
