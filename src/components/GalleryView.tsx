@@ -159,7 +159,7 @@ export function GalleryView() {
     if (!isLiveSupabase || !hasMorePhotos) return;
     const cleanBib = search.trim().replace(/^#/, "");
     const shouldQuery =
-      /^\d+$/.test(cleanBib) ||
+      /^(?:\d+|\d{1,5}-\d{1,5})$/.test(cleanBib) ||
       selectedEventId !== "all" ||
       selectedPhotographerId !== "all";
     if (!shouldQuery) return;

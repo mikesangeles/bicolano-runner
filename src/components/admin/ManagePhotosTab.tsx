@@ -47,6 +47,13 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
     indexed: number;
   }>({ done: 0, total: 0, indexed: 0 });
   const cancelBatchFaceRef = useRef<boolean>(false);
+  const [batchOcrScanning, setBatchOcrScanning] = useState<boolean>(false);
+  const [batchOcrProgress, setBatchOcrProgress] = useState<{
+    done: number;
+    total: number;
+    tagged: number;
+  }>({ done: 0, total: 0, tagged: 0 });
+  const cancelBatchOcrRef = useRef<boolean>(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -321,7 +328,9 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
     const cleanBib = searchText.trim().replace(/^#/, "");
     const effectivePg = isSuperAdmin ? pgFilter : currentCrew.id;
     const shouldQuery =
-      /^\d+$/.test(cleanBib) || eventFilter !== "all" || pgFilter !== "all";
+      /^(?:\d+|\d{1,5}-\d{1,5})$/.test(cleanBib) ||
+      eventFilter !== "all" ||
+      pgFilter !== "all";
     if (!shouldQuery) return;
 
     let cancelled = false;
@@ -418,7 +427,7 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
   }
 
   async function handleRescan(p: RacePhoto) {
-    if (scanningId) return;
+    if (scanningId || batchOcrScanning) return;
     setScanningId(p.id);
     try {
       const supabase = createBrowserSupabaseClient();
@@ -438,6 +447,79 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
       }
     } finally {
       setScanningId(null);
+    }
+  }
+
+  const untaggedFilteredPhotos = useMemo(
+    () => filteredPhotos.filter((p) => (p.bib_numbers?.length ?? 0) === 0),
+    [filteredPhotos]
+  );
+
+  async function handleBatchScanBibs() {
+    if (batchOcrScanning || batchFaceScanning || scanningId || untaggedFilteredPhotos.length === 0) {
+      return;
+    }
+
+    const targets = [...untaggedFilteredPhotos];
+    cancelBatchOcrRef.current = false;
+    setBatchOcrScanning(true);
+    setBatchOcrProgress({ done: 0, total: targets.length, tagged: 0 });
+
+    const supabase = createBrowserSupabaseClient();
+    const sessionToken = supabase
+      ? (await supabase.auth.getSession()).data.session?.access_token ?? null
+      : null;
+
+    let taggedCount = 0;
+    let doneCount = 0;
+
+    try {
+      for (const p of targets) {
+        if (cancelBatchOcrRef.current) break;
+        setScanningId(p.id);
+        const detected = await detectBibNumbersSmart(p.preview_url, sessionToken);
+
+        if (detected.bibs.length > 0) {
+          taggedCount += 1;
+          if (supabase && isLiveSupabase) {
+            const { error } = await supabase
+              .from("photos")
+              .update({ bib_numbers: detected.bibs })
+              .eq("id", p.id);
+            if (error) {
+              console.error("Failed saving detected bibs", error);
+            }
+          }
+          setPhotos((prev) =>
+            prev.map((row) =>
+              row.id === p.id ? { ...row, bib_numbers: detected.bibs } : row
+            )
+          );
+          setDrafts((prev) => {
+            if (!prev[p.id]) return prev;
+            return {
+              ...prev,
+              [p.id]: { ...prev[p.id], bibsText: detected.bibs.join(", ") }
+            };
+          });
+        }
+
+        doneCount += 1;
+        setBatchOcrProgress({ done: doneCount, total: targets.length, tagged: taggedCount });
+      }
+
+      if (cancelBatchOcrRef.current) {
+        showToast(
+          `Stopped bib scan after ${doneCount} of ${targets.length} photos (${taggedCount} tagged).`
+        );
+      } else {
+        showToast(
+          `Finished scanning ${doneCount} photo(s) — tagged bibs in ${taggedCount}.`
+        );
+      }
+    } finally {
+      setScanningId(null);
+      setBatchOcrScanning(false);
     }
   }
 
@@ -739,20 +821,38 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
           )}
         </div>
 
-        {(unindexedFilteredPhotos.length > 0 || batchFaceScanning) && (
+        {(untaggedFilteredPhotos.length > 0 ||
+          unindexedFilteredPhotos.length > 0 ||
+          batchOcrScanning ||
+          batchFaceScanning) && (
           <div
             className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-2"
             style={{ borderColor: "var(--br-border)" }}
           >
             <div className="text-xs br-muted br-tabular">
-              {batchFaceScanning
+              {batchOcrScanning
+                ? `Scanning bibs: ${batchOcrProgress.done} / ${batchOcrProgress.total} (${batchOcrProgress.tagged} tagged)...`
+                : batchFaceScanning
                 ? `Scanning faces: ${batchFaceProgress.done} / ${batchFaceProgress.total} (${batchFaceProgress.indexed} indexed)...`
-                : `${unindexedFilteredPhotos.length} visible photo${
+                : `${untaggedFilteredPhotos.length} untagged bib${
+                    untaggedFilteredPhotos.length === 1 ? "" : "s"
+                  } · ${unindexedFilteredPhotos.length} unindexed face${
                     unindexedFilteredPhotos.length === 1 ? "" : "s"
-                  } not indexed for Selfie Search yet.`}
+                  } in view.`}
             </div>
-            <div className="flex items-center gap-2">
-              {batchFaceScanning ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {batchOcrScanning ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelBatchOcrRef.current = true;
+                  }}
+                  className="px-3 py-1.5 rounded-xl border text-xs font-bold"
+                  style={{ borderColor: "var(--br-border)", color: "var(--br-text)" }}
+                >
+                  Stop Bib Scan
+                </button>
+              ) : batchFaceScanning ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -761,17 +861,36 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
                   className="px-3 py-1.5 rounded-xl border text-xs font-bold"
                   style={{ borderColor: "var(--br-border)", color: "var(--br-text)" }}
                 >
-                  Stop Scan
+                  Stop Face Scan
                 </button>
               ) : (
-                <button
-                  type="button"
-                  disabled={Boolean(scanningFaceId)}
-                  onClick={() => void handleBatchScanFaces()}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold br-btn-primary disabled:opacity-50"
-                >
-                  Scan Unindexed Faces ({unindexedFilteredPhotos.length})
-                </button>
+                <>
+                  {untaggedFilteredPhotos.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(scanningId || scanningFaceId)}
+                      onClick={() => void handleBatchScanBibs()}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold br-btn-primary disabled:opacity-50"
+                    >
+                      Scan Untagged Bibs ({untaggedFilteredPhotos.length})
+                    </button>
+                  )}
+                  {unindexedFilteredPhotos.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(scanningId || scanningFaceId)}
+                      onClick={() => void handleBatchScanFaces()}
+                      className="px-3.5 py-1.5 rounded-xl border text-xs font-bold disabled:opacity-50"
+                      style={{
+                        backgroundColor: "var(--br-surface-2)",
+                        borderColor: "var(--br-border)",
+                        color: "var(--br-text)"
+                      }}
+                    >
+                      Scan Unindexed Faces ({unindexedFilteredPhotos.length})
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>

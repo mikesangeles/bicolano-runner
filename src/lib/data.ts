@@ -206,7 +206,7 @@ export async function searchPhotosInDatabase(params: {
   if (!supabase) return [];
 
   const cleanBib = params.bib?.trim().replace(/^#/, "") ?? "";
-  const isExactBib = /^\d+$/.test(cleanBib);
+  const isExactBib = /^(?:\d+|\d{1,5}-\d{1,5})$/.test(cleanBib);
   const hasEvent = Boolean(params.eventId && params.eventId !== "all");
   const hasPg = Boolean(params.photographerId && params.photographerId !== "all");
 

@@ -309,7 +309,7 @@ async function getOcrWorker(): Promise<TesseractWorker> {
   const Tesseract = await import("tesseract.js");
   const worker = await Tesseract.createWorker("eng");
   await worker.setParameters({
-    tessedit_char_whitelist: "0123456789",
+    tessedit_char_whitelist: "0123456789-",
     tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT
   });
   cachedOcrWorker = worker;
@@ -420,7 +420,7 @@ function renderPreprocessedTorso(
 }
 
 function extractBibCandidates(rawText: string): string[] {
-  const matches = rawText.match(/\b\d{3,6}\b/g) ?? [];
+  const matches = rawText.match(/\b(?:\d{1,5}-\d{1,5}|\d{3,6})\b/g) ?? [];
   const unique = Array.from(new Set(matches));
   const yearNoise = new Set(["2024", "2025", "2026", "2027"]);
   const filtered = unique.filter((b) => !yearNoise.has(b));
