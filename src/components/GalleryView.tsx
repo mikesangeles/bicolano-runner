@@ -4,7 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, ChevronDown, ChevronUp, Download, Trophy, Upload, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import {
+  fetchAllFaceIndexedPhotos,
   fetchPhotoById,
+  fetchPhotosByIds,
   formatPeso,
   getThumbUrl,
   isBakedPreviewUrl,
@@ -13,6 +15,7 @@ import {
 } from "@/lib/data";
 import {
   extractPrimarySelfieDescriptor,
+  matchFaceDescriptorIds,
   matchPhotosByFace,
   type FaceMatchResult
 } from "@/lib/face-recognition";
@@ -60,6 +63,7 @@ export function GalleryView() {
   const [selfiePreviewUrl, setSelfiePreviewUrl] = useState<string | null>(null);
   const [selfieScanning, setSelfieScanning] = useState<boolean>(false);
   const [selfieMatches, setSelfieMatches] = useState<FaceMatchResult[] | null>(null);
+  const [bibSearching, setBibSearching] = useState<boolean>(false);
 
   const [officialWinner, setOfficialWinner] = useState<{
     id: string;
@@ -156,25 +160,36 @@ export function GalleryView() {
   }, [selfiePreviewUrl]);
 
   useEffect(() => {
-    if (!isLiveSupabase || !hasMorePhotos) return;
+    if (!isLiveSupabase || !hasMorePhotos) {
+      setBibSearching(false);
+      return;
+    }
     const cleanBib = search.trim().replace(/^#/, "");
     const shouldQuery =
       /^(?:\d+|\d{1,5}-\d{1,5})$/.test(cleanBib) ||
       selectedEventId !== "all" ||
       selectedPhotographerId !== "all";
-    if (!shouldQuery) return;
+    if (!shouldQuery) {
+      setBibSearching(false);
+      return;
+    }
 
     let cancelled = false;
+    setBibSearching(true);
     const timer = setTimeout(() => {
       void searchPhotosInDatabase({
         bib: cleanBib,
         eventId: selectedEventId,
         photographerId: selectedPhotographerId
-      }).then((rows) => {
-        if (!cancelled && rows.length) {
-          mergePhotos(rows);
-        }
-      });
+      })
+        .then((rows) => {
+          if (!cancelled && rows.length) {
+            mergePhotos(rows);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setBibSearching(false);
+        });
     }, 300);
 
     return () => {
@@ -277,6 +292,61 @@ export function GalleryView() {
         setSelfieMatches(null);
         setSelfiePreviewUrl(null);
         showToast("No clear face found in your selfie. Try a clear front-facing photo.");
+        return;
+      }
+
+      if (isLiveSupabase && hasMorePhotos) {
+        const allIndexed = await fetchAllFaceIndexedPhotos({
+          eventId: selectedEventId,
+          photographerId: selectedPhotographerId
+        });
+        const nonArchived = allIndexed.filter(
+          (row) => eventById.get(row.event_id)?.status !== "archived"
+        );
+
+        if (nonArchived.length === 0) {
+          setSelfieMatches(null);
+          setSelfiePreviewUrl(null);
+          showToast("No race photos have been face-indexed yet — try searching by bib #!");
+          return;
+        }
+
+        const idMatches = matchFaceDescriptorIds(descriptor, nonArchived);
+        if (idMatches.length === 0) {
+          setSelfieMatches([]);
+          showToast("No face matches found across all indexed photos. Try another selfie or search by bib #.");
+          return;
+        }
+
+        const localById = new Map(photos.map((p) => [p.id, p]));
+        const missingIds = idMatches
+          .map((m) => m.id)
+          .filter((id) => !localById.has(id));
+
+        if (missingIds.length > 0) {
+          const fetchedRows = await fetchPhotosByIds(missingIds);
+          if (fetchedRows.length > 0) {
+            mergePhotos(fetchedRows);
+            for (const row of fetchedRows) {
+              localById.set(row.id, row);
+            }
+          }
+        }
+
+        const fullMatches: FaceMatchResult[] = [];
+        for (const m of idMatches) {
+          const photo = localById.get(m.id);
+          if (photo) {
+            fullMatches.push({ photo, distance: m.distance, similarity: m.similarity });
+          }
+        }
+
+        setSelfieMatches(fullMatches);
+        showToast(
+          fullMatches.length > 0
+            ? `Found ${fullMatches.length} match${fullMatches.length === 1 ? "" : "es"} across all indexed photos!`
+            : "No face matches found. Try another selfie or search by bib #."
+        );
         return;
       }
 
@@ -779,6 +849,55 @@ export function GalleryView() {
             )}
           </div>
         </div>
+
+        {bibSearching && !selfieScanning && (
+          <div className="mt-2 text-[11px] br-muted">
+            Searching all uploaded photos...
+          </div>
+        )}
+
+        {(selfiePreviewUrl || selfieMatches !== null) && (
+          <div
+            className="mt-2.5 rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5"
+            style={{
+              backgroundColor: "var(--br-bg)",
+              borderColor: "var(--br-green)"
+            }}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              {selfiePreviewUrl && (
+                <img
+                  src={selfiePreviewUrl}
+                  alt="Your selfie"
+                  className="w-8 h-8 rounded-full object-cover border shrink-0"
+                  style={{ borderColor: "var(--br-border)" }}
+                />
+              )}
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold truncate">
+                  {selfieScanning
+                    ? "Scanning all race photos..."
+                    : `Found ${filteredPhotos.length} face match${filteredPhotos.length === 1 ? "" : "es"}`}
+                </div>
+                <div className="hidden sm:block text-[11px] br-muted truncate">
+                  Private on-device scan &mdash; your selfie is never uploaded.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearSelfieFilter}
+              className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold shrink-0"
+              style={{
+                backgroundColor: "var(--br-surface-2)",
+                borderColor: "var(--br-border)",
+                color: "var(--br-text)"
+              }}
+            >
+              Clear Selfie
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filters & Quick-Tap Bib Card */}
@@ -831,49 +950,6 @@ export function GalleryView() {
             </select>
           </div>
         </div>
-
-        {(selfiePreviewUrl || selfieMatches !== null) && (
-          <div
-            className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3"
-            style={{
-              backgroundColor: "var(--br-bg)",
-              borderColor: "var(--br-green)"
-            }}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              {selfiePreviewUrl && (
-                <img
-                  src={selfiePreviewUrl}
-                  alt="Your selfie"
-                  className="w-10 h-10 rounded-full object-cover border shrink-0"
-                  style={{ borderColor: "var(--br-border)" }}
-                />
-              )}
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-bold">
-                  {selfieScanning
-                    ? "Scanning race photos on your device..."
-                    : `Found ${filteredPhotos.length} face match(es)`}
-                </div>
-                <div className="text-xs br-muted">
-                  Private on-device scan &mdash; your selfie is never uploaded.
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={clearSelfieFilter}
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold shrink-0"
-              style={{
-                backgroundColor: "var(--br-surface-2)",
-                borderColor: "var(--br-border)",
-                color: "var(--br-text)"
-              }}
-            >
-              Clear Selfie
-            </button>
-          </div>
-        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs sm:text-sm font-medium br-muted">Quick-tap bib:</span>
