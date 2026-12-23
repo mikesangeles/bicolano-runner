@@ -60,6 +60,22 @@ export function GalleryView() {
   const [selfieScanning, setSelfieScanning] = useState<boolean>(false);
   const [selfieMatches, setSelfieMatches] = useState<FaceMatchResult[] | null>(null);
 
+  const handledDeepLinkRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (handledDeepLinkRef.current || !photos.length || typeof window === "undefined") return;
+    const photoParam = new URLSearchParams(window.location.search).get("photo")?.trim();
+    if (!photoParam) {
+      handledDeepLinkRef.current = true;
+      return;
+    }
+    const found = photos.find((p) => p.id === photoParam);
+    if (found) {
+      handledDeepLinkRef.current = true;
+      setActivePhoto(found);
+    }
+  }, [photos]);
+
   useEffect(() => {
     return () => {
       if (selfiePreviewUrl) {
@@ -220,11 +236,26 @@ export function GalleryView() {
     setSelfiePreviewUrl(null);
   }
 
-  const runnerOfWeek = useMemo(() => {
+  const runnerOfWeekInfo = useMemo(() => {
     const active = photos.filter((p) => eventById.get(p.event_id)?.status !== "archived");
     if (!active.length) return null;
-    return [...active].sort((a, b) => b.votes - a.votes)[0];
+
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const recent = active.filter((p) => {
+      const ts = p.created_at ? Date.parse(p.created_at) : NaN;
+      return Number.isFinite(ts) && ts >= sevenDaysAgo;
+    });
+
+    if (recent.length > 0) {
+      const topRecent = [...recent].sort((a, b) => b.votes - a.votes)[0];
+      return { photo: topRecent, isWeekly: true };
+    }
+
+    const topAllTime = [...active].sort((a, b) => b.votes - a.votes)[0];
+    return { photo: topAllTime, isWeekly: false };
   }, [photos, eventById]);
+
+  const runnerOfWeek = runnerOfWeekInfo?.photo ?? null;
 
   const exactBibMatches = useMemo(() => {
     const q = search.trim().replace(/^#/, "").toLowerCase();
@@ -749,38 +780,61 @@ export function GalleryView() {
           </div>
         )}
 
-        {runnerOfWeek && (
-          <div className="rounded-2xl border p-4 flex items-center justify-between gap-4 br-surface-flat">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <img
-                src={getThumbUrl(runnerOfWeek.preview_url)}
-                alt={`Runner of the Week Bib ${runnerOfWeek.bib_numbers[0] ?? ""}`}
-                loading="lazy"
-                className="w-14 h-16 rounded-xl object-cover object-top shrink-0 border"
-                style={{ borderColor: "var(--br-border)" }}
-              />
-              <div className="min-w-0">
-                <div className="text-xs font-bold" style={{ color: "var(--br-gold-text)" }}>
-                  Runner of the Week · <span className="br-tabular">{runnerOfWeek.votes}</span> votes
-                </div>
-                <div className="text-sm sm:text-base font-bold truncate">
-                  Bib #{runnerOfWeek.bib_numbers[0] ?? "0000"} at{" "}
-                  {eventById.get(runnerOfWeek.event_id)?.name ?? "Race Event"}
-                </div>
-                <div className="text-sm br-muted truncate">
-                  Shot by {photographerById.get(runnerOfWeek.photographer_id)?.name ?? "Crew"}
+        {runnerOfWeek && runnerOfWeekInfo && (() => {
+          const spotlightPg = photographerById.get(runnerOfWeek.photographer_id);
+          return (
+            <div className="rounded-2xl border p-4 flex items-center justify-between gap-4 br-surface-flat">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <img
+                  src={getThumbUrl(runnerOfWeek.preview_url)}
+                  alt={`Runner of the Week Bib ${runnerOfWeek.bib_numbers[0] ?? ""}`}
+                  loading="lazy"
+                  className="w-14 h-16 rounded-xl object-cover object-top shrink-0 border"
+                  style={{ borderColor: "var(--br-border)" }}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold" style={{ color: "var(--br-gold-text)" }}>
+                    {runnerOfWeekInfo.isWeekly
+                      ? "Runner of the Week · Last 7 Days"
+                      : "Top Voted Photo"}{" "}
+                    · <span className="br-tabular">{runnerOfWeek.votes}</span> votes
+                  </div>
+                  <div className="text-sm sm:text-base font-bold truncate">
+                    Bib #{runnerOfWeek.bib_numbers[0] ?? "0000"} at{" "}
+                    {eventById.get(runnerOfWeek.event_id)?.name ?? "Race Event"}
+                  </div>
+                  <div className="text-xs sm:text-sm br-muted truncate">
+                    Shot by{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPhotographerId(runnerOfWeek.photographer_id);
+                        setSelectedEventId("all");
+                        setSearch("");
+                        clearSelfieFilter();
+                        showToast(
+                          `Showing photos by ${spotlightPg?.name ?? "Crew"}`
+                        );
+                      }}
+                      className="font-semibold hover:underline"
+                      style={{ color: "var(--br-text)" }}
+                    >
+                      {spotlightPg?.name ?? "Crew"}
+                      {spotlightPg?.handle ? ` (${spotlightPg.handle})` : ""}
+                    </button>
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setActivePhoto(runnerOfWeek)}
+                className="px-3.5 py-2 rounded-xl text-sm font-bold shrink-0 br-btn-primary"
+              >
+                View &amp; Vote
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setActivePhoto(runnerOfWeek)}
-              className="px-3.5 py-2 rounded-xl text-sm font-bold shrink-0 br-btn-primary"
-            >
-              View &amp; Vote
-            </button>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Gallery Grid */}
