@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { getThumbUrl, searchPhotosInDatabase } from "@/lib/data";
-import { extractFaceDescriptors } from "@/lib/face-recognition";
+import { extractFaceDescriptors, preloadFaceModels } from "@/lib/face-recognition";
 import { detectBibNumbersSmart } from "@/lib/image-tools";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { Photographer, RacePhoto } from "@/types/database";
@@ -40,6 +40,13 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
   const [drafts, setDrafts] = useState<Record<string, DraftEdit>>({});
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [scanningFaceId, setScanningFaceId] = useState<string | null>(null);
+  const [batchFaceScanning, setBatchFaceScanning] = useState<boolean>(false);
+  const [batchFaceProgress, setBatchFaceProgress] = useState<{
+    done: number;
+    total: number;
+    indexed: number;
+  }>({ done: 0, total: 0, indexed: 0 });
+  const cancelBatchFaceRef = useRef<boolean>(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -435,9 +442,14 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
   }
 
   async function handleScanFaces(p: RacePhoto) {
-    if (scanningFaceId) return;
+    if (scanningFaceId || batchFaceScanning) return;
     setScanningFaceId(p.id);
     try {
+      const loaded = await preloadFaceModels();
+      if (!loaded) {
+        showToast("Face detection model could not load from CDN. Check your connection and try again.");
+        return;
+      }
       const descriptors = await extractFaceDescriptors(p.preview_url);
       const supabase = createBrowserSupabaseClient();
       if (supabase && isLiveSupabase) {
@@ -461,6 +473,68 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
       showToast(err instanceof Error ? err.message : "Failed to index faces");
     } finally {
       setScanningFaceId(null);
+    }
+  }
+
+  const unindexedFilteredPhotos = useMemo(
+    () => filteredPhotos.filter((p) => (p.face_descriptors?.length ?? 0) === 0),
+    [filteredPhotos]
+  );
+
+  async function handleBatchScanFaces() {
+    if (batchFaceScanning || scanningFaceId || unindexedFilteredPhotos.length === 0) return;
+
+    const loaded = await preloadFaceModels();
+    if (!loaded) {
+      showToast("Face detection model could not load from CDN. Check your connection and try again.");
+      return;
+    }
+
+    const targets = [...unindexedFilteredPhotos];
+    cancelBatchFaceRef.current = false;
+    setBatchFaceScanning(true);
+    setBatchFaceProgress({ done: 0, total: targets.length, indexed: 0 });
+
+    const supabase = createBrowserSupabaseClient();
+    let indexedCount = 0;
+    let doneCount = 0;
+
+    try {
+      for (const p of targets) {
+        if (cancelBatchFaceRef.current) break;
+        setScanningFaceId(p.id);
+        const descriptors = await extractFaceDescriptors(p.preview_url);
+
+        if (descriptors.length > 0) {
+          indexedCount += 1;
+          if (supabase && isLiveSupabase) {
+            const { error } = await supabase
+              .from("photos")
+              .update({ face_descriptors: descriptors })
+              .eq("id", p.id);
+            if (error) {
+              console.error("Failed saving face descriptors", error);
+            }
+          }
+          setPhotos((prev) =>
+            prev.map((row) =>
+              row.id === p.id ? { ...row, face_descriptors: descriptors } : row
+            )
+          );
+        }
+
+        doneCount += 1;
+        setBatchFaceProgress({ done: doneCount, total: targets.length, indexed: indexedCount });
+      }
+
+      if (cancelBatchFaceRef.current) {
+        showToast(`Stopped face scan after ${doneCount} of ${targets.length} photos (${indexedCount} indexed).`);
+      } else {
+        showToast(`Finished scanning ${doneCount} photo(s) — indexed faces in ${indexedCount}.`);
+      }
+    } finally {
+      setScanningFaceId(null);
+      setBatchFaceScanning(false);
     }
   }
 
@@ -664,6 +738,44 @@ export function ManagePhotosTab({ currentCrew }: { currentCrew: Photographer }) 
             </div>
           )}
         </div>
+
+        {(unindexedFilteredPhotos.length > 0 || batchFaceScanning) && (
+          <div
+            className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-2"
+            style={{ borderColor: "var(--br-border)" }}
+          >
+            <div className="text-xs br-muted br-tabular">
+              {batchFaceScanning
+                ? `Scanning faces: ${batchFaceProgress.done} / ${batchFaceProgress.total} (${batchFaceProgress.indexed} indexed)...`
+                : `${unindexedFilteredPhotos.length} visible photo${
+                    unindexedFilteredPhotos.length === 1 ? "" : "s"
+                  } not indexed for Selfie Search yet.`}
+            </div>
+            <div className="flex items-center gap-2">
+              {batchFaceScanning ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelBatchFaceRef.current = true;
+                  }}
+                  className="px-3 py-1.5 rounded-xl border text-xs font-bold"
+                  style={{ borderColor: "var(--br-border)", color: "var(--br-text)" }}
+                >
+                  Stop Scan
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={Boolean(scanningFaceId)}
+                  onClick={() => void handleBatchScanFaces()}
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold br-btn-primary disabled:opacity-50"
+                >
+                  Scan Unindexed Faces ({unindexedFilteredPhotos.length})
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {isSuperAdmin && isLiveSupabase && (

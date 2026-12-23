@@ -29,9 +29,14 @@ async function loadFaceApi(): Promise<FaceApiModule | null> {
   return faceApiPromise;
 }
 
+export async function preloadFaceModels(): Promise<boolean> {
+  const faceapi = await loadFaceApi();
+  return faceapi !== null;
+}
+
 async function imageToFaceCanvas(
   fileOrUrl: File | string,
-  maxDim = 960
+  maxDim = 1280
 ): Promise<HTMLCanvasElement> {
   let objectUrl: string | null = null;
   const src =
@@ -76,11 +81,11 @@ export async function extractFaceDescriptors(
     const faceapi = await loadFaceApi();
     if (!faceapi) return [];
 
-    const canvas = await imageToFaceCanvas(fileOrUrl, 960);
+    const canvas = await imageToFaceCanvas(fileOrUrl, 1280);
     const detections = await faceapi
       .detectAllFaces(
         canvas,
-        new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.45 })
+        new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.35 })
       )
       .withFaceLandmarks(true)
       .withFaceDescriptors();
