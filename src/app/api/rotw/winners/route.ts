@@ -31,11 +31,17 @@ interface PhotoLiteRow {
 }
 
 function getCurrentWeekBounds(): { weekStart: string; weekEnd: string } {
-  const now = new Date();
-  const day = now.getUTCDay(); // 0 = Sun, 1 = Mon...
+  // Use Philippine Time (UTC+8) so Monday-Sunday weeks match local race schedules.
+  const PHT_OFFSET_MS = 8 * 60 * 60 * 1000;
+  const phtNow = new Date(Date.now() + PHT_OFFSET_MS);
+  const day = phtNow.getUTCDay(); // 0 = Sun, 1 = Mon...
   const diffToMonday = day === 0 ? -6 : 1 - day;
-  const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + diffToMonday));
-  const sunday = new Date(Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + 6));
+  const monday = new Date(
+    Date.UTC(phtNow.getUTCFullYear(), phtNow.getUTCMonth(), phtNow.getUTCDate() + diffToMonday)
+  );
+  const sunday = new Date(
+    Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + 6)
+  );
   return {
     weekStart: monday.toISOString().slice(0, 10),
     weekEnd: sunday.toISOString().slice(0, 10)
