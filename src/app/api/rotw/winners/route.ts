@@ -108,11 +108,111 @@ export async function GET(request: NextRequest) {
     };
   }
 
+  // Gather top leading photos from the last 7 days with verified vote counts (shared by public leaderboard & admin verification)
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const [{ data: recentPhotos }, { data: recentVoteRows }] = await Promise.all([
+    admin
+      .from("photos")
+      .select("id, event_id, photographer_id, bib_numbers, preview_url, votes, created_at")
+      .gte("created_at", sevenDaysAgo)
+      .order("votes", { ascending: false })
+      .limit(25),
+    admin
+      .from("photo_votes")
+      .select("photo_id")
+      .gte("created_at", sevenDaysAgo)
+      .limit(2000)
+  ]);
+
+  const photoMap = new Map<string, PhotoLiteRow>();
+  for (const row of (recentPhotos as PhotoLiteRow[] | null) ?? []) {
+    photoMap.set(row.id, row);
+  }
+
+  const verifiedCountByPhoto = new Map<string, number>();
+  const extraVotedPhotoIds: string[] = [];
+  for (const row of (recentVoteRows as Array<{ photo_id: string }> | null) ?? []) {
+    verifiedCountByPhoto.set(
+      row.photo_id,
+      (verifiedCountByPhoto.get(row.photo_id) ?? 0) + 1
+    );
+    if (!photoMap.has(row.photo_id) && !extraVotedPhotoIds.includes(row.photo_id)) {
+      extraVotedPhotoIds.push(row.photo_id);
+    }
+  }
+
+  if (extraVotedPhotoIds.length > 0) {
+    const { data: extraPhotos } = await admin
+      .from("photos")
+      .select("id, event_id, photographer_id, bib_numbers, preview_url, votes, created_at")
+      .in("id", extraVotedPhotoIds.slice(0, 25));
+    for (const row of (extraPhotos as PhotoLiteRow[] | null) ?? []) {
+      photoMap.set(row.id, row);
+    }
+  }
+
+  const photoList = Array.from(photoMap.values());
+  const eventIds = Array.from(new Set(photoList.map((p) => p.event_id).filter(Boolean)));
+  const photographerIds = Array.from(
+    new Set(photoList.map((p) => p.photographer_id).filter(Boolean))
+  );
+
+  const [evMapRes, pgMapRes] = await Promise.all([
+    eventIds.length > 0
+      ? admin.from("events").select("id, name, status").in("id", eventIds)
+      : Promise.resolve({ data: [] }),
+    photographerIds.length > 0
+      ? admin.from("photographers").select("id, name, handle").in("id", photographerIds)
+      : Promise.resolve({ data: [] })
+  ]);
+
+  const eventMap = new Map<string, { name: string; status: string }>();
+  for (const ev of (evMapRes.data as Array<{ id: string; name: string; status: string }> | null) ?? []) {
+    eventMap.set(ev.id, { name: ev.name, status: ev.status });
+  }
+
+  const photographerMap = new Map<string, { name: string; handle: string | null }>();
+  for (const pg of (pgMapRes.data as Array<{ id: string; name: string; handle: string | null }> | null) ?? []) {
+    photographerMap.set(pg.id, { name: pg.name, handle: pg.handle });
+  }
+
+  const rankedCandidates = photoList
+    .filter((p) => eventMap.get(p.event_id)?.status !== "archived")
+    .map((p) => {
+      const verified = verifiedCountByPhoto.get(p.id) ?? 0;
+      const legacy = p.votes ?? 0;
+      const ev = eventMap.get(p.event_id);
+      const pg = photographerMap.get(p.photographer_id);
+      return {
+        id: p.id,
+        event_id: p.event_id,
+        photographer_id: p.photographer_id,
+        bib_number: p.bib_numbers?.[0] ?? "0000",
+        preview_url: p.preview_url,
+        legacy_votes: legacy,
+        verified_votes: verified,
+        display_votes: verified > 0 ? verified : legacy,
+        event_name: ev?.name ?? null,
+        photographer_name: pg?.name ?? null,
+        photographer_handle: pg?.handle ?? null,
+        created_at: p.created_at
+      };
+    })
+    .sort((a, b) => {
+      if (b.display_votes !== a.display_votes) return b.display_votes - a.display_votes;
+      if (b.verified_votes !== a.verified_votes) return b.verified_votes - a.verified_votes;
+      if (b.legacy_votes !== a.legacy_votes) return b.legacy_votes - a.legacy_votes;
+      return Date.parse(b.created_at || "") - Date.parse(a.created_at || "");
+    });
+
+  const publicLeaderboard = rankedCandidates.filter((c) => c.display_votes > 0).slice(0, 5);
+
   if (!isAdminMode) {
     return NextResponse.json({
       ok: true,
       enabled: true,
-      officialWinner: enrichedWinner
+      officialWinner: enrichedWinner,
+      leaderboard: publicLeaderboard
     });
   }
 
@@ -121,52 +221,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "Super Admin access required." }, { status: 403 });
   }
 
-  // Gather top leading photos from the last 7 days with verified vote counts
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const { data: recentPhotos } = await admin
-    .from("photos")
-    .select("id, event_id, photographer_id, bib_numbers, preview_url, votes, created_at")
-    .gte("created_at", sevenDaysAgo)
-    .order("votes", { ascending: false })
-    .limit(20);
-
-  const photoList = (recentPhotos as PhotoLiteRow[] | null) ?? [];
-  const candidateIds = photoList.map((p) => p.id);
-
-  const verifiedCountByPhoto = new Map<string, number>();
-  if (candidateIds.length > 0) {
-    const { data: voteRows } = await admin
-      .from("photo_votes")
-      .select("photo_id")
-      .in("photo_id", candidateIds);
-    for (const row of (voteRows as Array<{ photo_id: string }> | null) ?? []) {
-      verifiedCountByPhoto.set(
-        row.photo_id,
-        (verifiedCountByPhoto.get(row.photo_id) ?? 0) + 1
-      );
-    }
-  }
-
-  const candidates = photoList
-    .map((p) => ({
-      id: p.id,
-      event_id: p.event_id,
-      photographer_id: p.photographer_id,
-      bib_number: p.bib_numbers?.[0] ?? "0000",
-      preview_url: p.preview_url,
-      legacy_votes: p.votes ?? 0,
-      verified_votes: verifiedCountByPhoto.get(p.id) ?? 0,
-      created_at: p.created_at
-    }))
-    .sort((a, b) => b.verified_votes - a.verified_votes || b.legacy_votes - a.legacy_votes)
-    .slice(0, 5);
-
   return NextResponse.json({
     ok: true,
     enabled: true,
     officialWinner: enrichedWinner,
     winners,
-    candidates,
+    candidates: rankedCandidates.slice(0, 5),
+    leaderboard: publicLeaderboard,
     currentWeek: getCurrentWeekBounds()
   });
 }
