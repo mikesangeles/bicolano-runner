@@ -218,7 +218,7 @@ export async function searchPhotosInDatabase(params: {
     .from("photos")
     .select("*")
     .order("created_at", { ascending: false })
-    .limit(params.limit ?? 500);
+    .limit(params.limit ?? 1000);
 
   if (isExactBib) {
     query = query.contains("bib_numbers", [cleanBib]);
@@ -247,6 +247,88 @@ export async function fetchPhotoById(photoId: string): Promise<RacePhoto | null>
     .maybeSingle();
   if (error || !data) return null;
   return data as RacePhoto;
+}
+
+export async function fetchPhotosByIds(photoIds: string[]): Promise<RacePhoto[]> {
+  const uniqueIds = Array.from(new Set(photoIds.map((id) => id.trim()).filter(Boolean)));
+  if (!uniqueIds.length) return [];
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return [];
+
+  const results: RacePhoto[] = [];
+  const chunkSize = 100;
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const { data, error } = await supabase
+      .from("photos")
+      .select("*")
+      .in("id", chunk);
+    if (!error && data) {
+      results.push(...(data as RacePhoto[]));
+    }
+  }
+  return results;
+}
+
+export interface FaceIndexedPhotoLite {
+  id: string;
+  event_id: string;
+  photographer_id: string;
+  face_descriptors: number[][];
+}
+
+export async function fetchAllFaceIndexedPhotos(params?: {
+  eventId?: string;
+  photographerId?: string;
+}): Promise<FaceIndexedPhotoLite[]> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return [];
+
+  const hasEvent = Boolean(params?.eventId && params.eventId !== "all");
+  const hasPg = Boolean(params?.photographerId && params.photographerId !== "all");
+
+  const pageSize = 500;
+  const maxRows = 10000;
+  const collected: FaceIndexedPhotoLite[] = [];
+
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    let query = supabase
+      .from("photos")
+      .select("id, event_id, photographer_id, face_descriptors")
+      .not("face_descriptors", "is", null)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+
+    if (hasEvent && params?.eventId) {
+      query = query.eq("event_id", params.eventId);
+    }
+    if (hasPg && params?.photographerId) {
+      query = query.eq("photographer_id", params.photographerId);
+    }
+
+    const { data, error } = await query;
+    if (error || !data || data.length === 0) break;
+
+    for (const row of data as Array<{
+      id: string;
+      event_id: string;
+      photographer_id: string;
+      face_descriptors: number[][] | null;
+    }>) {
+      if (Array.isArray(row.face_descriptors) && row.face_descriptors.length > 0) {
+        collected.push({
+          id: row.id,
+          event_id: row.event_id,
+          photographer_id: row.photographer_id,
+          face_descriptors: row.face_descriptors
+        });
+      }
+    }
+
+    if (data.length < pageSize) break;
+  }
+
+  return collected;
 }
 
 export async function fetchAdminTransactions(): Promise<{

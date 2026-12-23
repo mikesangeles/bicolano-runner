@@ -162,3 +162,42 @@ export function matchPhotosByFace(
   results.sort((a, b) => a.distance - b.distance);
   return results;
 }
+
+export interface FaceIdMatchResult {
+  id: string;
+  distance: number;
+  similarity: number;
+}
+
+export function matchFaceDescriptorIds(
+  selfieDescriptor: number[],
+  candidates: Array<{ id: string; face_descriptors?: number[][] | null }>,
+  threshold = 0.54
+): FaceIdMatchResult[] {
+  const results: FaceIdMatchResult[] = [];
+
+  for (const item of candidates) {
+    const list = item.face_descriptors;
+    if (!Array.isArray(list) || list.length === 0) continue;
+
+    let minDist = Number.POSITIVE_INFINITY;
+    for (const desc of list) {
+      if (!Array.isArray(desc) || desc.length === 0) continue;
+      const dist = euclideanDistance(selfieDescriptor, desc);
+      if (dist < minDist) {
+        minDist = dist;
+      }
+    }
+
+    if (minDist <= threshold) {
+      const similarity = Math.max(
+        50,
+        Math.min(99, Math.round((1 - minDist / 0.9) * 100))
+      );
+      results.push({ id: item.id, distance: minDist, similarity });
+    }
+  }
+
+  results.sort((a, b) => a.distance - b.distance);
+  return results;
+}
