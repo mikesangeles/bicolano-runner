@@ -206,12 +206,56 @@ export async function searchPhotosInDatabase(params: {
   if (!supabase) return [];
 
   const cleanBib = params.bib?.trim().replace(/^#/, "") ?? "";
-  const isExactBib = /^(?:\d+|\d{1,5}-\d{1,5})$/.test(cleanBib);
+  const isBibQuery = /^(?:\d+|\d{1,5}-\d{1,5})$/.test(cleanBib);
   const hasEvent = Boolean(params.eventId && params.eventId !== "all");
   const hasPg = Boolean(params.photographerId && params.photographerId !== "all");
 
-  if (!isExactBib && !hasEvent && !hasPg) {
+  if (!isBibQuery && !hasEvent && !hasPg) {
     return [];
+  }
+
+  // For bib queries (e.g. "23", "60-22"), scan lightweight (id, bib_numbers) rows
+  // across all uploaded photos so partial matches like "123" or "60-23" are found
+  // immediately without clicking Load More.
+  if (isBibQuery) {
+    const needle = cleanBib.toLowerCase();
+    const pageSize = 1000;
+    const maxScanRows = 10000;
+    const matchedIds: string[] = [];
+    const maxResults = params.limit ?? 1000;
+
+    for (let offset = 0; offset < maxScanRows; offset += pageSize) {
+      let scanQuery = supabase
+        .from("photos")
+        .select("id, bib_numbers")
+        .order("created_at", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (hasEvent && params.eventId) {
+        scanQuery = scanQuery.eq("event_id", params.eventId);
+      }
+      if (hasPg && params.photographerId) {
+        scanQuery = scanQuery.eq("photographer_id", params.photographerId);
+      }
+
+      const { data, error } = await scanQuery;
+      if (error || !data || data.length === 0) break;
+
+      for (const row of data as Array<{ id: string; bib_numbers: string[] | null }>) {
+        if (
+          Array.isArray(row.bib_numbers) &&
+          row.bib_numbers.some((b) => String(b).toLowerCase().includes(needle))
+        ) {
+          matchedIds.push(row.id);
+          if (matchedIds.length >= maxResults) break;
+        }
+      }
+
+      if (matchedIds.length >= maxResults || data.length < pageSize) break;
+    }
+
+    if (matchedIds.length === 0) return [];
+    return fetchPhotosByIds(matchedIds);
   }
 
   let query = supabase
@@ -220,9 +264,6 @@ export async function searchPhotosInDatabase(params: {
     .order("created_at", { ascending: false })
     .limit(params.limit ?? 1000);
 
-  if (isExactBib) {
-    query = query.contains("bib_numbers", [cleanBib]);
-  }
   if (hasEvent && params.eventId) {
     query = query.eq("event_id", params.eventId);
   }
