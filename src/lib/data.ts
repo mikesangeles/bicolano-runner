@@ -235,6 +235,20 @@ export async function searchPhotosInDatabase(params: {
   return (data as RacePhoto[] | null) ?? [];
 }
 
+export async function fetchPhotoById(photoId: string): Promise<RacePhoto | null> {
+  const cleanId = photoId.trim();
+  if (!cleanId) return null;
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("photos")
+    .select("*")
+    .eq("id", cleanId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data as RacePhoto;
+}
+
 export async function fetchAdminTransactions(): Promise<{
   unlockRequests: UnlockRequest[];
   orders: MerchOrder[];
