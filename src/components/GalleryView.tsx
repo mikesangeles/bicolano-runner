@@ -76,17 +76,43 @@ export function GalleryView() {
     photographer_handle: string | null;
   } | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState<boolean>(false);
+  const [serverLeaderboard, setServerLeaderboard] = useState<
+    Array<{
+      id: string;
+      event_id: string;
+      photographer_id: string;
+      bib_number: string;
+      preview_url: string;
+      legacy_votes: number;
+      verified_votes: number;
+      display_votes: number;
+      event_name: string | null;
+      photographer_name: string | null;
+      photographer_handle: string | null;
+      created_at: string;
+    }>
+  >([]);
 
   useEffect(() => {
     if (!isLiveSupabase) return;
     let cancelled = false;
-    fetch("/api/rotw/winners")
+    fetch("/api/rotw/winners", { cache: "no-store" })
       .then((res) => res.json())
-      .then((payload: { ok?: boolean; officialWinner?: typeof officialWinner }) => {
-        if (!cancelled && payload?.ok && payload.officialWinner) {
-          setOfficialWinner(payload.officialWinner);
+      .then(
+        (payload: {
+          ok?: boolean;
+          officialWinner?: typeof officialWinner;
+          leaderboard?: typeof serverLeaderboard;
+        }) => {
+          if (cancelled || !payload?.ok) return;
+          if (payload.officialWinner) {
+            setOfficialWinner(payload.officialWinner);
+          }
+          if (Array.isArray(payload.leaderboard)) {
+            setServerLeaderboard(payload.leaderboard);
+          }
         }
-      })
+      )
       .catch(() => {
         // Silently ignore if migration 005 has not been applied yet
       });
@@ -281,48 +307,149 @@ export function GalleryView() {
     setSelfiePreviewUrl(null);
   }
 
+  async function openPhotoById(photoId: string) {
+    const existing = photos.find((p) => p.id === photoId);
+    if (existing) {
+      setModalInitialPaymentMode(null);
+      setActivePhoto(existing);
+      return;
+    }
+    const fetched = await fetchPhotoById(photoId);
+    if (fetched) {
+      mergePhotos([fetched]);
+      setModalInitialPaymentMode(null);
+      setActivePhoto(fetched);
+    } else {
+      showToast("Photo could not be found (it may have been deleted).");
+    }
+  }
+
   const runnerOfWeekInfo = useMemo(() => {
     const active = photos.filter((p) => eventById.get(p.event_id)?.status !== "archived");
-    if (!active.length) return null;
-
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const recent = active.filter((p) => {
       const ts = p.created_at ? Date.parse(p.created_at) : NaN;
       return Number.isFinite(ts) && ts >= sevenDaysAgo;
     });
 
-    const isWeekly = recent.length > 0;
-    const pool = isWeekly ? recent : active;
-    const sorted = [...pool].sort((a, b) => {
+    const isWeekly = serverLeaderboard.length > 0 || recent.length > 0;
+    const pool = recent.length > 0 ? recent : active;
+    const inMemoryById = new Map(photos.map((p) => [p.id, p]));
+
+    const candidateMap = new Map<
+      string,
+      {
+        id: string;
+        event_id: string;
+        photographer_id: string;
+        bib_number: string;
+        preview_url: string;
+        event_name: string | null;
+        photographer_name: string | null;
+        photographer_handle: string | null;
+        votes: number;
+        created_at: string;
+      }
+    >();
+
+    for (const row of serverLeaderboard) {
+      const localPhoto = inMemoryById.get(row.id);
+      const localVotes = localPhoto?.votes ?? 0;
+      candidateMap.set(row.id, {
+        id: row.id,
+        event_id: row.event_id,
+        photographer_id: row.photographer_id,
+        bib_number: row.bib_number,
+        preview_url: row.preview_url,
+        event_name: row.event_name,
+        photographer_name: row.photographer_name,
+        photographer_handle: row.photographer_handle,
+        votes: Math.max(row.display_votes, localVotes),
+        created_at: row.created_at
+      });
+    }
+
+    for (const p of pool) {
+      if (p.votes <= 0) continue;
+      const existing = candidateMap.get(p.id);
+      if (existing) {
+        if (p.votes > existing.votes) {
+          existing.votes = p.votes;
+        }
+        continue;
+      }
+      const pg = photographerById.get(p.photographer_id);
+      candidateMap.set(p.id, {
+        id: p.id,
+        event_id: p.event_id,
+        photographer_id: p.photographer_id,
+        bib_number: p.bib_numbers[0] ?? "0000",
+        preview_url: p.preview_url,
+        event_name: eventById.get(p.event_id)?.name ?? null,
+        photographer_name: pg?.name ?? null,
+        photographer_handle: pg?.handle ?? null,
+        votes: p.votes,
+        created_at: p.created_at
+      });
+    }
+
+    const sortedVoted = Array.from(candidateMap.values())
+      .filter((item) => item.votes > 0)
+      .sort((a, b) => {
+        if (b.votes !== a.votes) return b.votes - a.votes;
+        const aTs = a.created_at ? Date.parse(a.created_at) : 0;
+        const bTs = b.created_at ? Date.parse(b.created_at) : 0;
+        return bTs - aTs;
+      })
+      .slice(0, 5);
+
+    const fallbackTop = [...pool].sort((a, b) => {
       if (b.votes !== a.votes) return b.votes - a.votes;
       const aTs = a.created_at ? Date.parse(a.created_at) : 0;
       const bTs = b.created_at ? Date.parse(b.created_at) : 0;
       return bTs - aTs;
-    });
+    })[0];
 
-    const topPhoto = sorted[0];
-    const votedTop = sorted.filter((p) => p.votes > 0).slice(0, 5);
-    const topVotes = votedTop[0]?.votes ?? 0;
-    const firstPlaceCount = votedTop.filter((p) => p.votes === topVotes).length;
+    const spotlight =
+      sortedVoted[0] ??
+      (fallbackTop
+        ? {
+            id: fallbackTop.id,
+            event_id: fallbackTop.event_id,
+            photographer_id: fallbackTop.photographer_id,
+            bib_number: fallbackTop.bib_numbers[0] ?? "0000",
+            preview_url: fallbackTop.preview_url,
+            event_name: eventById.get(fallbackTop.event_id)?.name ?? null,
+            photographer_name: photographerById.get(fallbackTop.photographer_id)?.name ?? null,
+            photographer_handle: photographerById.get(fallbackTop.photographer_id)?.handle ?? null,
+            votes: fallbackTop.votes,
+            created_at: fallbackTop.created_at
+          }
+        : null);
 
-    const leaderboard = votedTop.map((photo, index) => {
+    if (!spotlight) return null;
+
+    const topVotes = sortedVoted[0]?.votes ?? 0;
+    const firstPlaceCount = sortedVoted.filter((p) => p.votes === topVotes).length;
+
+    const leaderboard = sortedVoted.map((entry, index) => {
       const rank =
-        index > 0 && votedTop[index - 1].votes === photo.votes
-          ? votedTop.findIndex((p) => p.votes === photo.votes) + 1
+        index > 0 && sortedVoted[index - 1].votes === entry.votes
+          ? sortedVoted.findIndex((p) => p.votes === entry.votes) + 1
           : index + 1;
-      const gapToFirst = Math.max(0, topVotes - photo.votes);
+      const gapToFirst = Math.max(0, topVotes - entry.votes);
       return {
-        photo,
+        entry,
         rank,
         gapToFirst,
-        isTiedForFirst: topVotes > 0 && photo.votes === topVotes && firstPlaceCount > 1
+        isTiedForFirst: topVotes > 0 && entry.votes === topVotes && firstPlaceCount > 1
       };
     });
 
-    return { photo: topPhoto, isWeekly, leaderboard };
-  }, [photos, eventById]);
+    return { spotlight, isWeekly, leaderboard };
+  }, [photos, eventById, photographerById, serverLeaderboard]);
 
-  const runnerOfWeek = runnerOfWeekInfo?.photo ?? null;
+  const runnerOfWeek = runnerOfWeekInfo?.spotlight ?? null;
 
   const exactBibMatches = useMemo(() => {
     const q = search.trim().replace(/^#/, "").toLowerCase();
@@ -926,13 +1053,17 @@ export function GalleryView() {
           const spotlightPg = photographerById.get(runnerOfWeek.photographer_id);
           const leaderboard = runnerOfWeekInfo.leaderboard;
           const showLeaderboardToggle = leaderboard.length >= 2;
+          const spotlightName = runnerOfWeek.photographer_name ?? spotlightPg?.name ?? "Crew";
+          const spotlightHandle = runnerOfWeek.photographer_handle ?? spotlightPg?.handle ?? null;
+          const spotlightEvent =
+            runnerOfWeek.event_name ?? eventById.get(runnerOfWeek.event_id)?.name ?? "Race Event";
           return (
             <div className="rounded-2xl border p-4 space-y-3 br-surface-flat">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <img
                     src={getThumbUrl(runnerOfWeek.preview_url)}
-                    alt={`Runner of the Week Bib ${runnerOfWeek.bib_numbers[0] ?? ""}`}
+                    alt={`Runner of the Week Bib ${runnerOfWeek.bib_number}`}
                     loading="lazy"
                     className="w-14 h-16 rounded-xl object-cover object-top shrink-0 border"
                     style={{ borderColor: "var(--br-border)" }}
@@ -946,8 +1077,7 @@ export function GalleryView() {
                       {runnerOfWeek.votes === 1 ? "vote" : "votes"}
                     </div>
                     <div className="text-sm sm:text-base font-bold truncate">
-                      Bib #{runnerOfWeek.bib_numbers[0] ?? "0000"} at{" "}
-                      {eventById.get(runnerOfWeek.event_id)?.name ?? "Race Event"}
+                      Bib #{runnerOfWeek.bib_number} at {spotlightEvent}
                     </div>
                     <div className="text-xs sm:text-sm br-muted truncate">
                       Shot by{" "}
@@ -958,15 +1088,13 @@ export function GalleryView() {
                           setSelectedEventId("all");
                           setSearch("");
                           clearSelfieFilter();
-                          showToast(
-                            `Showing photos by ${spotlightPg?.name ?? "Crew"}`
-                          );
+                          showToast(`Showing photos by ${spotlightName}`);
                         }}
                         className="font-semibold hover:underline"
                         style={{ color: "var(--br-text)" }}
                       >
-                        {spotlightPg?.name ?? "Crew"}
-                        {spotlightPg?.handle ? ` (${spotlightPg.handle})` : ""}
+                        {spotlightName}
+                        {spotlightHandle ? ` (${spotlightHandle})` : ""}
                       </button>
                     </div>
                     <div className="text-[11px] br-muted mt-0.5">
@@ -977,8 +1105,7 @@ export function GalleryView() {
                 <button
                   type="button"
                   onClick={() => {
-                    setModalInitialPaymentMode(null);
-                    setActivePhoto(runnerOfWeek);
+                    void openPhotoById(runnerOfWeek.id);
                   }}
                   className="px-3.5 py-2 rounded-xl text-sm font-bold shrink-0 br-btn-primary"
                 >
@@ -1013,19 +1140,22 @@ export function GalleryView() {
 
                   {leaderboardOpen && (
                     <div className="mt-2 space-y-1.5">
-                      {leaderboard.map((entry) => {
-                        const pg = photographerById.get(entry.photo.photographer_id);
-                        const gapLabel = entry.isTiedForFirst
+                      {leaderboard.map((item) => {
+                        const row = item.entry;
+                        const pg = photographerById.get(row.photographer_id);
+                        const pgName = row.photographer_name ?? pg?.name ?? "Crew";
+                        const pgHandle = row.photographer_handle ?? pg?.handle ?? null;
+                        const gapLabel = item.isTiedForFirst
                           ? "Tied for #1"
-                          : entry.gapToFirst === 0
+                          : item.gapToFirst === 0
                             ? "Leading"
-                            : entry.gapToFirst === 1
+                            : item.gapToFirst === 1
                               ? "1 vote to #1"
-                              : `${entry.gapToFirst} votes to #1`;
+                              : `${item.gapToFirst} votes to #1`;
 
                         return (
                           <div
-                            key={entry.photo.id}
+                            key={row.id}
                             className="flex items-center justify-between gap-2.5 rounded-xl border px-2.5 py-2"
                             style={{
                               backgroundColor: "var(--br-surface-2)",
@@ -1035,46 +1165,45 @@ export function GalleryView() {
                             <button
                               type="button"
                               onClick={() => {
-                                setModalInitialPaymentMode(null);
-                                setActivePhoto(entry.photo);
+                                void openPhotoById(row.id);
                               }}
                               className="flex items-center gap-2.5 min-w-0 text-left flex-1 hover:opacity-90 transition-opacity"
                             >
                               <span
                                 className="w-6 text-xs font-bold shrink-0 br-tabular"
                                 style={{
-                                  color: entry.rank === 1 ? "var(--br-gold-text)" : "var(--br-muted)"
+                                  color: item.rank === 1 ? "var(--br-gold-text)" : "var(--br-muted)"
                                 }}
                               >
-                                #{entry.rank}
+                                #{item.rank}
                               </span>
                               <img
-                                src={getThumbUrl(entry.photo.preview_url)}
-                                alt={`Bib ${entry.photo.bib_numbers[0] ?? ""}`}
+                                src={getThumbUrl(row.preview_url)}
+                                alt={`Bib ${row.bib_number}`}
                                 loading="lazy"
                                 className="w-8 h-9 rounded-lg object-cover object-top shrink-0 border"
                                 style={{ borderColor: "var(--br-border)" }}
                               />
                               <div className="min-w-0">
                                 <div className="text-xs font-bold truncate">
-                                  Bib #{entry.photo.bib_numbers[0] ?? "0000"}
+                                  Bib #{row.bib_number}
                                 </div>
                                 <div className="text-[11px] br-muted truncate">
-                                  {pg?.name ?? "Crew"}
-                                  {pg?.handle ? ` (${pg.handle})` : ""}
+                                  {pgName}
+                                  {pgHandle ? ` (${pgHandle})` : ""}
                                 </div>
                               </div>
                             </button>
 
                             <div className="text-right shrink-0">
                               <div className="text-xs font-bold br-tabular">
-                                {entry.photo.votes} {entry.photo.votes === 1 ? "vote" : "votes"}
+                                {row.votes} {row.votes === 1 ? "vote" : "votes"}
                               </div>
                               <div
                                 className="text-[11px] font-medium br-tabular"
                                 style={{
                                   color:
-                                    entry.gapToFirst === 0
+                                    item.gapToFirst === 0
                                       ? "var(--br-gold-text)"
                                       : "var(--br-muted)"
                                 }}
