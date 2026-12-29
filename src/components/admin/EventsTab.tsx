@@ -7,7 +7,15 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { EventStatus, RaceEvent } from "@/types/database";
 
 export function EventsTab() {
-  const { events, setEvents, isLiveSupabase, showToast } = useApp();
+  const {
+    events,
+    setEvents,
+    photos,
+    setPhotos,
+    setPhotoStats,
+    isLiveSupabase,
+    showToast
+  } = useApp();
 
   // Add new Race Event state
   const [evName, setEvName] = useState<string>("");
@@ -32,6 +40,12 @@ export function EventsTab() {
   const [editEvWmLogoFile, setEditEvWmLogoFile] = useState<File | null>(null);
   const [removeEvWmLogo, setRemoveEvWmLogo] = useState<boolean>(false);
   const [savingEvEdit, setSavingEvEdit] = useState<boolean>(false);
+
+  // Permanent Delete Event state
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
+  const [deleteEventPhotoCount, setDeleteEventPhotoCount] = useState<number | null>(null);
+  const [deleteEventCountLoading, setDeleteEventCountLoading] = useState<boolean>(false);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
 
   async function handleCreateEvent(e: React.FormEvent) {
     e.preventDefault();
@@ -215,6 +229,131 @@ export function EventsTab() {
       showToast(err instanceof Error ? err.message : "Failed to save event details");
     } finally {
       setSavingEvEdit(false);
+    }
+  }
+
+  async function requestDeleteEvent(ev: RaceEvent) {
+    if (deletingEventId) return;
+    if (confirmDeleteEventId === ev.id) {
+      setConfirmDeleteEventId(null);
+      setDeleteEventPhotoCount(null);
+      return;
+    }
+
+    setConfirmDeleteEventId(ev.id);
+    setDeleteEventPhotoCount(null);
+
+    if (!isLiveSupabase) {
+      setDeleteEventPhotoCount(photos.filter((p) => p.event_id === ev.id).length);
+      return;
+    }
+
+    setDeleteEventCountLoading(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const accessToken = supabase
+        ? (await supabase.auth.getSession()).data.session?.access_token
+        : null;
+      if (!accessToken) {
+        setDeleteEventPhotoCount(photos.filter((p) => p.event_id === ev.id).length);
+        return;
+      }
+      const res = await fetch(
+        `/api/storage/cleanup-event?eventId=${encodeURIComponent(ev.id)}`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        }
+      );
+      const payload = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        photoCount?: number;
+      } | null;
+      if (res.ok && payload?.ok && typeof payload.photoCount === "number") {
+        setDeleteEventPhotoCount(payload.photoCount);
+      } else {
+        setDeleteEventPhotoCount(photos.filter((p) => p.event_id === ev.id).length);
+      }
+    } catch {
+      setDeleteEventPhotoCount(photos.filter((p) => p.event_id === ev.id).length);
+    } finally {
+      setDeleteEventCountLoading(false);
+    }
+  }
+
+  async function handleDeleteEvent(ev: RaceEvent) {
+    if (deletingEventId) return;
+    setDeletingEventId(ev.id);
+
+    try {
+      if (isLiveSupabase) {
+        const supabase = createBrowserSupabaseClient();
+        if (!supabase) throw new Error("Supabase client unavailable.");
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (!accessToken) {
+          throw new Error("Please log in again as Super Admin to delete events.");
+        }
+
+        // 1) Delete all event photos and their R2/Storage files in batches
+        for (let batch = 0; batch < 10; batch += 1) {
+          const res = await fetch("/api/storage/cleanup-event", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${accessToken}`
+            },
+            body: JSON.stringify({ eventId: ev.id, mode: "delete_all" })
+          });
+          const payload = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            remainingCount?: number;
+            error?: string;
+          } | null;
+          if (!res.ok || !payload) {
+            throw new Error(payload?.error || "Failed to clean up event photos.");
+          }
+          if (!payload.remainingCount || payload.remainingCount <= 0) {
+            break;
+          }
+        }
+
+        // 2) Best-effort cleanup of poster, watermark logo, and co-sponsor logo
+        const assetUrls = [
+          ev.poster_url,
+          ev.watermark_logo_url,
+          ev.co_sponsor_logo_url
+        ].filter((u): u is string => Boolean(u));
+        for (const url of assetUrls) {
+          try {
+            await fetch("/api/storage/delete", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`
+              },
+              body: JSON.stringify({ previewUrl: url, originalPath: null })
+            });
+          } catch {
+            // Best-effort asset cleanup
+          }
+        }
+
+        // 3) Delete event record itself
+        const { error } = await supabase.from("events").delete().eq("id", ev.id);
+        if (error) throw new Error(error.message);
+      }
+
+      setEvents((prev) => prev.filter((row) => row.id !== ev.id));
+      setPhotos((prev) => prev.filter((row) => row.event_id !== ev.id));
+      setPhotoStats((prev) => prev.filter((row) => row.event_id !== ev.id));
+      if (editingEventId === ev.id) setEditingEventId(null);
+      setConfirmDeleteEventId(null);
+      setDeleteEventPhotoCount(null);
+      showToast(`Deleted event "${ev.name}" permanently.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to delete event.");
+    } finally {
+      setDeletingEventId(null);
     }
   }
 
@@ -474,20 +613,97 @@ export function EventsTab() {
                       </button>
                     </td>
                     <td className="py-2.5">
-                      <button
-                        type="button"
-                        onClick={() => startEditingEvent(ev)}
-                        className="px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap"
-                        style={{
-                          backgroundColor: isEditing ? "var(--br-primary)" : "var(--br-surface-2)",
-                          borderColor: isEditing ? "var(--br-primary)" : "var(--br-border)",
-                          color: isEditing ? "#FFFFFF" : "var(--br-text)"
-                        }}
-                      >
-                        {isEditing ? "Close" : "Poster & WM"}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => startEditingEvent(ev)}
+                          className="px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap"
+                          style={{
+                            backgroundColor: isEditing ? "var(--br-primary)" : "var(--br-surface-2)",
+                            borderColor: isEditing ? "var(--br-primary)" : "var(--br-border)",
+                            color: isEditing ? "#FFFFFF" : "var(--br-text)"
+                          }}
+                        >
+                          {isEditing ? "Close" : "Poster & WM"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingEventId === ev.id}
+                          onClick={() => void requestDeleteEvent(ev)}
+                          className="px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                          style={{
+                            backgroundColor:
+                              confirmDeleteEventId === ev.id
+                                ? "var(--br-primary)"
+                                : "var(--br-surface-2)",
+                            borderColor:
+                              confirmDeleteEventId === ev.id
+                                ? "var(--br-primary)"
+                                : "var(--br-border)",
+                            color:
+                              confirmDeleteEventId === ev.id ? "#FFFFFF" : "var(--br-primary)"
+                          }}
+                        >
+                          {deletingEventId === ev.id ? "Deleting..." : "Delete"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
+
+                  {confirmDeleteEventId === ev.id && (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="p-3.5"
+                        style={{
+                          backgroundColor: "var(--br-bg)",
+                          borderTop: "1px solid var(--br-border)"
+                        }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="text-xs space-y-0.5 min-w-0">
+                            <div className="font-bold" style={{ color: "var(--br-primary)" }}>
+                              Permanently delete &ldquo;{ev.name}&rdquo;?
+                            </div>
+                            <div className="br-muted">
+                              {deleteEventCountLoading
+                                ? "Checking how many photos belong to this event..."
+                                : deleteEventPhotoCount === 0
+                                ? "No photos attached — this only removes the event listing and its poster/logo."
+                                : `This will permanently delete ${deleteEventPhotoCount ?? 0} photo${
+                                    deleteEventPhotoCount === 1 ? "" : "s"
+                                  }, their stored files, and the event listing. This cannot be undone.`}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={deletingEventId === ev.id}
+                              onClick={() => {
+                                setConfirmDeleteEventId(null);
+                                setDeleteEventPhotoCount(null);
+                              }}
+                              className="px-3 py-1.5 rounded-lg border text-xs font-semibold disabled:opacity-50"
+                              style={{ borderColor: "var(--br-border)", color: "var(--br-text)" }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingEventId === ev.id || deleteEventCountLoading}
+                              onClick={() => void handleDeleteEvent(ev)}
+                              className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white disabled:opacity-50"
+                              style={{ backgroundColor: "var(--br-primary)" }}
+                            >
+                              {deletingEventId === ev.id
+                                ? "Deleting event..."
+                                : "Confirm Delete Event"}
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
 
                   {isEditing && (
                     <tr>
