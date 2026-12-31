@@ -21,6 +21,7 @@ import {
 } from "@/lib/face-recognition";
 import { downloadWatermarkedImage, triggerDirectDownload } from "@/lib/image-tools";
 import { PhotoModal } from "@/components/PhotoModal";
+import { LatestArticlesStrip } from "@/components/LatestArticlesStrip";
 import type { RacePhoto } from "@/types/database";
 
 export function GalleryView() {
@@ -1265,6 +1266,9 @@ export function GalleryView() {
           );
         })()}
       </div>
+
+      {/* Latest Race Stories (auto-hidden until at least 1 article is published) */}
+      <LatestArticlesStrip />
 
       {/* Gallery Grid */}
       <div className="flex flex-wrap items-center justify-between gap-3">
