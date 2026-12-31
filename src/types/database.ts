@@ -145,3 +145,19 @@ export interface RunningClub {
   contact_url: string | null;
   is_active: boolean;
 }
+
+export type ArticleStatus = "draft" | "published";
+
+export interface Article {
+  id: string;
+  slug: string;
+  title: string;
+  body: string;
+  cover_image_url: string | null;
+  author_name: string;
+  status: ArticleStatus;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+

@@ -29,9 +29,33 @@ export function Footer({
             Free race photos for the Bicol running community ·{" "}
             <span>{isLiveSupabase ? "Connected to Supabase" : "Interactive Demo Mode"}</span>
           </p>
+          <p className="br-muted text-xs mt-1">
+            Contact:{" "}
+            <a
+              href="mailto:bicolanorunner24@gmail.com"
+              className="hover:underline font-medium"
+              style={{ color: "var(--br-text)" }}
+            >
+              bicolanorunner24@gmail.com
+            </a>{" "}
+            &middot;{" "}
+            <a
+              href="tel:09171029463"
+              className="hover:underline font-medium br-tabular"
+              style={{ color: "var(--br-text)" }}
+            >
+              09171029463
+            </a>
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 br-muted text-xs">
+          <Link href="/about" className="hover:underline font-semibold">
+            About Us
+          </Link>
+          <Link href="/articles" className="hover:underline font-semibold">
+            Stories
+          </Link>
           <Link href="/admin" className="hover:underline font-semibold">
             Photographer Portal
           </Link>

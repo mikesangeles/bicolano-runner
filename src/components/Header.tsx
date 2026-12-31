@@ -8,6 +8,7 @@ import { useApp } from "@/context/AppContext";
 
 const NAV_ITEMS = [
   { href: "/", label: "Race Photos" },
+  { href: "/articles", label: "Stories" },
   { href: "/merch", label: "Merch Shop" },
   { href: "/calendar", label: "Race Calendar" },
   { href: "/clubs", label: "Running Clubs" },
